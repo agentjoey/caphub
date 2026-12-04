@@ -84,11 +84,11 @@ async function buildMessage(pool: Pool, run: PilotRun): Promise<{ text: string; 
 /**
  * Pushes one pilot result to the capture's own chat (never the owner chat): edits the receipt,
  * or sends a new message when the receipt can't be edited. "notified" on success, "retired" for a
- * permanent chat-local failure (blocked bot, chat gone), "skipped" for a rendering bug, "error" for anything worth retrying.
+ * permanent chat-local failure (blocked bot, chat gone), "error" for anything worth retrying.
  */
-async function deliverPilot(
+async function attemptDelivery(
   deps: NotifyTickDeps, run: PilotRun, message: { text: string; replyMarkup?: InlineKeyboardMarkup }
-): Promise<"notified" | "retired" | "skipped" | "error"> {
+): Promise<"notified" | "retired" | "parse-error" | "error"> {
   const chatId = run.telegramChatId;
   try {
     await deps.api.editMessageText({
@@ -102,6 +102,7 @@ async function deliverPilot(
       deps.log?.({ pilotNotify: "edit-failed-transient", capture: run.captureId });
       return "error";
     }
+    if (isEntityParseError(error)) return "parse-error";
     deps.log?.({ pilotNotify: "edit-failed-fallback-send", capture: run.captureId });
   }
 
@@ -113,18 +114,15 @@ async function deliverPilot(
       deps.log?.({ pilotNotify: "send-failed-retryable", capture: run.captureId });
       return "error";
     }
-    if (isEntityParseError(error)) {
-      // A formatting bug on our side, not an undeliverable chat: leave the run unpushed.
-      deps.log?.({ pilotNotify: "send-failed-parse-error", capture: run.captureId, code: error.code });
-      return "skipped";
-    }
+    if (isEntityParseError(error)) return "parse-error";
     if (isPermanentClientError(error)) {
       // Chat-local and permanent (bot blocked, chat gone): retire so it is not re-selected forever.
       deps.log?.({ pilotNotify: "send-failed-permanent-retired", capture: run.captureId, code: error.code });
       return "retired";
     }
-    deps.log?.({ pilotNotify: "send-failed", capture: run.captureId });
-    return "skipped";
+    // Neither transient nor a Telegram 4xx we recognise: retire rather than re-select forever.
+    deps.log?.({ pilotNotify: "send-failed-retired", capture: run.captureId });
+    return "retired";
   }
 
   if (sent && typeof sent === "object" && typeof sent.message_id === "number") {
@@ -136,6 +134,21 @@ async function deliverPilot(
     }
   }
   return "notified";
+}
+
+/**
+ * {@link attemptDelivery}, plus a one-shot plain failure text when Telegram rejects the card's
+ * markup (our rendering bug): the run is then retired whether or not the fallback got through, so
+ * it can never be re-selected every tick and block other members' pushes.
+ */
+async function deliverPilot(
+  deps: NotifyTickDeps, run: PilotRun, message: { text: string; replyMarkup?: InlineKeyboardMarkup }
+): Promise<"notified" | "retired" | "error"> {
+  const outcome = await attemptDelivery(deps, run, message);
+  if (outcome !== "parse-error") return outcome;
+  deps.log?.({ pilotNotify: "parse-error-fallback", runId: run.runId, capture: run.captureId });
+  const fallback = await attemptDelivery(deps, run, { text: PILOT_TEXT.failed });
+  return fallback === "notified" ? "notified" : "retired";
 }
 
 /**
@@ -161,7 +174,7 @@ export async function runPilotNotify(deps: NotifyTickDeps, signal: AbortSignal):
     }
     const outcome = await deliverPilot(deps, run, message);
     if (outcome === "error") sawError = true;
-    if (outcome === "error" || outcome === "skipped") continue;
+    if (outcome === "error") continue;
     try {
       await markPilotNotified(deps.pool, run);
       if (outcome === "notified") notified += 1;

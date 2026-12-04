@@ -177,7 +177,7 @@ describe("runPilotNotify", () => {
       editMessageText: async () => { throw new TelegramError(400, "Bad Request: message to edit not found"); }
     });
     await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal());
-    expect([...edited, ...sent].every((m) => m.chatId !== 1000)).toBe(true);
+    expect([...edited, ...sent].every((m) => String(m.chatId) !== "1000")).toBe(true);
     expect(sent[0].chatId).toBe("2000");
   });
 
@@ -194,5 +194,54 @@ describe("runPilotNotify", () => {
     ac.abort();
     expect(await runPilotNotify({ pool, api: fakeApi().api, ownerChatId: 1000 }, ac.signal)).toBe("idle");
     expect(calls).toEqual([]);
+  });
+
+  it("falls back to a plain failure text on a parse error and retires the run", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow()] });
+    const parse = new TelegramError(400, "Bad Request: can't parse entities: Unsupported start tag");
+    const edited2: unknown[] = [];
+    const { api, sent } = fakeApi({
+      editMessageText: async (p: never) => {
+        edited2.push(p);
+        if ((p as { text: string }).text !== PILOT_TEXT.failed) throw parse;
+        return true;
+      }
+    });
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("notified");
+    expect(edited2).toHaveLength(2);
+    expect(edited2[1]).toMatchObject({ chatId: "2000", messageId: 55, text: PILOT_TEXT.failed });
+    expect(sent).toEqual([]);
+    expect(notifiedUpdate(calls)).toBeDefined();
+  });
+
+  it("retires the run even when the parse-error fallback also fails", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow()] });
+    const parse = new TelegramError(400, "Bad Request: can't parse entities");
+    const { api } = fakeApi({
+      editMessageText: async () => { throw parse; },
+      sendMessage: async () => { throw new TelegramError(500, "boom"); }
+    });
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("idle");
+    expect(notifiedUpdate(calls)).toBeDefined();
+  });
+
+  it("retires a run whose send fails with a non-Telegram, non-transient error", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow()] });
+    const { api } = fakeApi({
+      editMessageText: async () => { throw new TelegramError(400, "Bad Request: message to edit not found"); },
+      sendMessage: async () => { throw new TypeError("unexpected"); }
+    });
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("idle");
+    expect(notifiedUpdate(calls)).toBeDefined();
+  });
+
+  it("keeps the run unpushed and returns error on a global auth failure (401)", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow()] });
+    const { api } = fakeApi({
+      editMessageText: async () => { throw new TelegramError(400, "Bad Request: message to edit not found"); },
+      sendMessage: async () => { throw new TelegramError(401, "Unauthorized"); }
+    });
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("error");
+    expect(notifiedUpdate(calls)).toBeUndefined();
   });
 });
