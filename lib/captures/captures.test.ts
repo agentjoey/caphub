@@ -148,9 +148,12 @@ describe("listRecentCaptures", () => {
       title: "Some capability", verdict: "keep", deleted: false
     };
     let queryText = "";
-    const pool = { query: async (text: string) => { queryText = text; return { rows: [row] }; } } as never;
+    let queryValues: unknown[] = [];
+    const pool = { query: async (text: string, values: unknown[]) => { queryText = text; queryValues = values; return { rows: [row] }; } } as never;
     const out = await listRecentCaptures(pool, 20);
     expect(out).toEqual([row]);
+    expect(queryText).toContain("WHERE c.member_id = $2");
+    expect(queryValues).toEqual([20, "mem_owner"]);
     expect(queryText).toContain('c.object_key AS "objectKey"');
     expect(queryText).toContain('c.thumb_key AS "thumbKey"');
     expect(queryText).toContain('left(c.text, 140) AS text');

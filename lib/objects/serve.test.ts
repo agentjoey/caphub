@@ -20,6 +20,17 @@ describe("handleObjectRequest", () => {
     const res = await handleObjectRequest(KEY, { pool: pool([]), objects: objects(new Uint8Array([1])) });
     expect(res.status).toBe(404);
   });
+  it("only serves keys referenced by an owner capture", async () => {
+    const seen: Array<{ text: string; values: unknown[] }> = [];
+    const spy = { query: async (text: string, values: unknown[]) => { seen.push({ text, values }); return { rows: [] }; } } as never;
+    expect((await handleObjectRequest(KEY, { pool: spy, objects: objects(new Uint8Array([1])) })).status).toBe(404);
+    expect((await handleObjectRequest(THUMB_KEY, { pool: spy, objects: objects(new Uint8Array([1])) })).status).toBe(404);
+    for (const c of seen) {
+      expect(c.text).toMatch(/member_id = \$2/);
+      expect(c.values).toEqual([expect.any(String), "mem_owner"]);
+    }
+    expect(seen).toHaveLength(2);
+  });
   it("streams bytes with the capture mime type and private caching", async () => {
     const res = await handleObjectRequest(KEY, { pool: pool([{ mime_type: "image/png" }]), objects: objects(new Uint8Array([1, 2, 3])) });
     expect(res.status).toBe(200);

@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { OWNER_MEMBER_ID } from "../members/members";
 import type { ObjectStore } from "../storage/s3";
 
 const KEY_RE = /^sha256\/[a-f0-9]{2}\/([a-f0-9]{64})$/;
@@ -23,7 +24,7 @@ export async function handleObjectRequest(
   const m = KEY_RE.exec(key);
   if (m) {
     const row = (await deps.pool.query<{ mime_type: string | null }>(
-      "SELECT mime_type FROM caphub_v2.captures WHERE object_key = $1 LIMIT 1", [key])).rows[0];
+      "SELECT mime_type FROM caphub_v2.captures WHERE object_key = $1 AND member_id = $2 LIMIT 1", [key, OWNER_MEMBER_ID])).rows[0];
     if (!row || !row.mime_type || !MIMES.has(row.mime_type)) return new Response(null, { status: 404 });
     let bytes: Uint8Array;
     try {
@@ -35,7 +36,7 @@ export async function handleObjectRequest(
   }
   if (THUMB_KEY_RE.test(key)) {
     const row = (await deps.pool.query<{ id: string }>(
-      "SELECT id FROM caphub_v2.captures WHERE thumb_key = $1 LIMIT 1", [key])).rows[0];
+      "SELECT id FROM caphub_v2.captures WHERE thumb_key = $1 AND member_id = $2 LIMIT 1", [key, OWNER_MEMBER_ID])).rows[0];
     if (!row) return new Response(null, { status: 404 });
     let bytes: Uint8Array;
     try {

@@ -216,7 +216,12 @@ async function main() {
     if (config.telegram.enabled) {
       if (mode === "daemon") {
         const wiring = buildTelegramWiring(config, pool, objects, log);
-        await ensureOwnerTelegramId(pool, config.telegram.ownerChatId!);
+        try {
+          await ensureOwnerTelegramId(pool, config.telegram.ownerChatId!);
+        } catch (e) {
+          // Binding the owner's Telegram id is best-effort; a failure must not stop the worker.
+          log({ telegram: "ensureOwnerTelegramId failed", error: e instanceof Error ? e.message : String(e) });
+        }
         // M3.7 controller ruling: once Telegram is actually wired up (daemon mode, same gate as
         // the poll loop/notify tick above), enrichment edits the card's already-sent message in
         // place with its freshly enriched render — see lib/analysis/enrich.ts's

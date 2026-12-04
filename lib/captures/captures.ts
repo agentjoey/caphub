@@ -120,6 +120,7 @@ export async function listRecentCaptures(pool: Pool, limit = 20): Promise<Recent
      LEFT JOIN LATERAL (SELECT coalesce(array_agg(DISTINCT s.step) FILTER (WHERE s.ok), '{}') AS ok_steps
                         FROM caphub_v2.analysis_steps s WHERE s.run_id = r.id AND r.state = 'running') st ON true
      LEFT JOIN caphub_v2.capabilities cb ON cb.capture_id = c.id
-     ORDER BY c.created_at DESC LIMIT $1`, [limit]);
+     WHERE c.member_id = $2
+     ORDER BY c.created_at DESC LIMIT $1`, [limit, OWNER_MEMBER_ID]);
   return rows;
 }
