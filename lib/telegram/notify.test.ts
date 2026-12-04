@@ -524,3 +524,41 @@ describe("runNotifyTick — owner-only selection (pilot isolation)", () => {
     }
   });
 });
+
+describe("runNotifyTick — pilot push", () => {
+  const PILOT_RUN = { runId: "run_p", captureId: "cap_p", memberId: "mem_a", state: "failed", errorCode: null, telegramChatId: "2000", telegramMessageId: "55" };
+
+  function poolWithPilotRun(pilotRows: Array<Record<string, unknown>>, ownerRows: Array<Record<string, unknown>> = []) {
+    const owner = fakePool(ownerRows);
+    const query = async (text: string, values: unknown[] = []) => {
+      if (text.includes("SELECT * FROM (")) { owner.calls.push({ text, values }); return { rows: pilotRows }; }
+      return (owner.pool as { query: (t: string, v: unknown[]) => Promise<unknown> }).query(text, values);
+    };
+    return { pool: { query } as never, calls: owner.calls };
+  }
+
+  it("returns notified when the owner push is idle and a pilot result was pushed", async () => {
+    const { pool, calls } = poolWithPilotRun([PILOT_RUN]);
+    const api = fakeApi();
+    expect(await runNotifyTick({ pool, api, ownerChatId: 1000 }, new AbortController().signal)).toBe("notified");
+    expect(api.edited).toHaveLength(1);
+    expect((api.edited[0] as { chatId: string }).chatId).toBe("2000");
+    expect(calls.some((c) => c.text.includes("UPDATE caphub_v2.analysis_runs SET notified_at"))).toBe(true);
+  });
+
+  it("returns error when the pilot push hits a transient failure, even if the owner pushed", async () => {
+    const { pool } = poolWithPilotRun([PILOT_RUN], [candidateRow()]);
+    const api = fakeApi({
+      editMessageText: async (p: { chatId: string | number }) => {
+        if (String(p.chatId) === "2000") throw new TelegramError(500, "boom");
+        return true;
+      }
+    } as never);
+    expect(await runNotifyTick({ pool, api, ownerChatId: 1000 }, new AbortController().signal)).toBe("error");
+  });
+
+  it("stays idle when neither side has anything to push", async () => {
+    const { pool } = poolWithPilotRun([]);
+    expect(await runNotifyTick({ pool, api: fakeApi(), ownerChatId: 1000 }, new AbortController().signal)).toBe("idle");
+  });
+});

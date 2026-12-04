@@ -1,0 +1,177 @@
+import type { Pool } from "pg";
+import { getMemberItemCard } from "../members/items";
+import { OWNER_MEMBER_ID } from "../members/members";
+import type { InlineKeyboardMarkup } from "./api";
+import { dbErrorCode, isEntityParseError, isGlobalAuthFailure, isMessageNotModified, isPermanentClientError, isTransient } from "./notify-errors";
+import type { NotifyTickDeps } from "./notify";
+import { formatPilotCard, PILOT_TEXT } from "./pilot-format";
+
+const BATCH_SIZE = 10;
+
+interface PilotRun {
+  runId: string;
+  captureId: string;
+  memberId: string;
+  state: "done" | "failed";
+  errorCode: string | null;
+  telegramChatId: string;
+  telegramMessageId: string;
+}
+
+/**
+ * Finished, unpushed analysis runs of non-owner captures that carry a receipt message — one row
+ * per capture (its latest such run), oldest first. Nothing here reads the owner's library.
+ */
+async function selectPilotRuns(pool: Pool): Promise<PilotRun[]> {
+  const { rows } = await pool.query<PilotRun>(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (c.id)
+         ar.id AS "runId", c.id AS "captureId", c.member_id AS "memberId", ar.state, ar.error_code AS "errorCode",
+         c.telegram_chat_id AS "telegramChatId", c.telegram_message_id AS "telegramMessageId",
+         coalesce(ar.finished_at, ar.created_at) AS "finishedAt"
+       FROM caphub_v2.analysis_runs ar
+       JOIN caphub_v2.captures c ON c.id = ar.capture_id
+       WHERE ar.kind = 'analysis' AND ar.state IN ('done', 'failed') AND ar.notified_at IS NULL
+         AND c.member_id <> $1
+         AND c.telegram_chat_id IS NOT NULL AND c.telegram_message_id IS NOT NULL
+       ORDER BY c.id, coalesce(ar.finished_at, ar.created_at) DESC
+     ) latest
+     ORDER BY "finishedAt"
+     LIMIT ${BATCH_SIZE}`,
+    [OWNER_MEMBER_ID]
+  );
+  return rows;
+}
+
+/**
+ * The member's live item for this capture: the capture's own item if still live, otherwise the
+ * member's live item for the same entity (the capture's item row survives a delete, and a
+ * duplicate/attach submission may have been saved under another capture).
+ */
+async function findLiveItemId(pool: Pool, memberId: string, captureId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT mi.id
+       FROM caphub_v2.member_items own
+       JOIN caphub_v2.member_items mi
+         ON mi.member_id = own.member_id AND mi.entity_id = own.entity_id AND mi.deleted_at IS NULL
+      WHERE own.member_id = $1 AND own.capture_id = $2
+      ORDER BY (mi.capture_id = $2) DESC, mi.created_at DESC
+      LIMIT 1`,
+    [memberId, captureId]
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Marks the run — and any older unpushed analysis run of the same capture — as pushed. */
+async function markPilotNotified(pool: Pool, run: PilotRun): Promise<void> {
+  await pool.query(
+    `UPDATE caphub_v2.analysis_runs SET notified_at = now()
+      WHERE capture_id = $2 AND kind = 'analysis' AND state IN ('done', 'failed') AND notified_at IS NULL
+        AND coalesce(finished_at, created_at) <= (SELECT coalesce(finished_at, created_at) FROM caphub_v2.analysis_runs WHERE id = $1)`,
+    [run.runId, run.captureId]
+  );
+}
+
+async function buildMessage(pool: Pool, run: PilotRun): Promise<{ text: string; replyMarkup?: InlineKeyboardMarkup }> {
+  if (run.state === "failed") {
+    return { text: run.errorCode === "OBJECT_UNAVAILABLE" ? PILOT_TEXT.objectGone : PILOT_TEXT.failed };
+  }
+  const itemId = await findLiveItemId(pool, run.memberId, run.captureId);
+  const card = itemId ? await getMemberItemCard(pool, run.memberId, itemId) : null;
+  return card ? formatPilotCard(card) : { text: PILOT_TEXT.failed };
+}
+
+/**
+ * Pushes one pilot result to the capture's own chat (never the owner chat): edits the receipt,
+ * or sends a new message when the receipt can't be edited. "notified" on success, "retired" for a
+ * permanent chat-local failure (blocked bot, chat gone), "skipped" for a rendering bug, "error" for anything worth retrying.
+ */
+async function deliverPilot(
+  deps: NotifyTickDeps, run: PilotRun, message: { text: string; replyMarkup?: InlineKeyboardMarkup }
+): Promise<"notified" | "retired" | "skipped" | "error"> {
+  const chatId = run.telegramChatId;
+  try {
+    await deps.api.editMessageText({
+      chatId, messageId: Number(run.telegramMessageId), text: message.text,
+      replyMarkup: message.replyMarkup ?? { inline_keyboard: [] }
+    });
+    return "notified";
+  } catch (error) {
+    if (isMessageNotModified(error)) return "notified";
+    if (isTransient(error)) {
+      deps.log?.({ pilotNotify: "edit-failed-transient", capture: run.captureId });
+      return "error";
+    }
+    deps.log?.({ pilotNotify: "edit-failed-fallback-send", capture: run.captureId });
+  }
+
+  let sent;
+  try {
+    sent = await deps.api.sendMessage({ chatId, text: message.text, replyMarkup: message.replyMarkup });
+  } catch (error) {
+    if (isTransient(error) || isGlobalAuthFailure(error)) {
+      deps.log?.({ pilotNotify: "send-failed-retryable", capture: run.captureId });
+      return "error";
+    }
+    if (isEntityParseError(error)) {
+      // A formatting bug on our side, not an undeliverable chat: leave the run unpushed.
+      deps.log?.({ pilotNotify: "send-failed-parse-error", capture: run.captureId, code: error.code });
+      return "skipped";
+    }
+    if (isPermanentClientError(error)) {
+      // Chat-local and permanent (bot blocked, chat gone): retire so it is not re-selected forever.
+      deps.log?.({ pilotNotify: "send-failed-permanent-retired", capture: run.captureId, code: error.code });
+      return "retired";
+    }
+    deps.log?.({ pilotNotify: "send-failed", capture: run.captureId });
+    return "skipped";
+  }
+
+  if (sent && typeof sent === "object" && typeof sent.message_id === "number") {
+    try {
+      await deps.pool.query("UPDATE caphub_v2.captures SET telegram_message_id = $2 WHERE id = $1", [run.captureId, String(sent.message_id)]);
+    } catch (error) {
+      deps.log?.({ pilotNotify: "record-message-id-failed", capture: run.captureId, code: dbErrorCode(error) });
+      return "error";
+    }
+  }
+  return "notified";
+}
+
+/**
+ * Pushes finished pilot analysis runs (done or failed) to the member's own Telegram chat by
+ * editing the "验证中" receipt into the card (or a failure text). Transient failures leave the run
+ * unmarked so the next tick retries; "error" asks the caller to back off.
+ */
+export async function runPilotNotify(deps: NotifyTickDeps, signal: AbortSignal): Promise<"idle" | "notified" | "error"> {
+  if (signal.aborted) return "idle";
+  const runs = await selectPilotRuns(deps.pool);
+  let notified = 0;
+  let sawError = false;
+
+  for (const run of runs) {
+    if (signal.aborted) break;
+    let message;
+    try {
+      message = await buildMessage(deps.pool, run);
+    } catch (error) {
+      deps.log?.({ pilotNotify: "build-failed", capture: run.captureId, code: dbErrorCode(error) });
+      sawError = true;
+      continue;
+    }
+    const outcome = await deliverPilot(deps, run, message);
+    if (outcome === "error") sawError = true;
+    if (outcome === "error" || outcome === "skipped") continue;
+    try {
+      await markPilotNotified(deps.pool, run);
+      if (outcome === "notified") notified += 1;
+    } catch (error) {
+      deps.log?.({ pilotNotify: "mark-notified-failed", runId: run.runId, code: dbErrorCode(error) });
+      sawError = true;
+    }
+  }
+
+  if (runs.length > 0) deps.log?.({ pilotNotify: "done", notified, total: runs.length });
+  if (sawError) return "error";
+  return notified > 0 ? "notified" : "idle";
+}
