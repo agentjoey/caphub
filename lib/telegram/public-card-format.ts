@@ -26,7 +26,7 @@ function build(card: StoredPublicCard, keep: Keep): string {
   if (keep.cautions && card.cautions.length > 0) paragraphs.push(["<b>注意</b>", ...card.cautions.map((c) => `· ${escapeHtml(c)}`)].join("\n"));
   if (keep.usage && card.usage.length > 0) {
     paragraphs.push(["<b>用法</b>", ...card.usage.map((u) => {
-      const text = escapeHtml(truncate(u.text, USAGE_TEXT_MAX_LEN));
+      const text = escapeHtml(truncate(u.text.replace(/\s*[\r\n]+\s*/g, " "), USAGE_TEXT_MAX_LEN));
       return `[${BASIS_LABEL[u.basis]}] ${u.kind === "step" ? text : `<code>${text}</code>`}`;
     })].join("\n"));
   }
@@ -35,11 +35,12 @@ function build(card: StoredPublicCard, keep: Keep): string {
 
 /**
  * hook → 能帮你干什么 → 验证结论 → 适合 / 不适合 → 上手成本 → 注意 (if any) → 用法 (each tagged
- * 原文 / 推断). Over {@link PUBLIC_CARD_MAX_LEN} codepoints the 用法 section goes first, then 验证结论.
+ * 原文 / 推断). Over `maxChars` (default {@link PUBLIC_CARD_MAX_LEN}) codepoints the 用法 section goes first, then 验证结论.
  * HTML escaping can multiply a field's length (`&` becomes `&amp;`), so as a last resort for hostile
  * text 注意 and the third / fourth 能帮你干什么 line go too, keeping the message sendable.
  */
-export function formatPublicCardHtml(card: StoredPublicCard): string {
+export function formatPublicCardHtml(card: StoredPublicCard, opts: { maxChars?: number } = {}): string {
+  const maxChars = Math.min(opts.maxChars ?? PUBLIC_CARD_MAX_LEN, PUBLIC_CARD_MAX_LEN);
   const levels: Keep[] = [
     { verified: true, usage: true, cautions: true, extraDoes: true },
     { verified: true, usage: false, cautions: true, extraDoes: true },
@@ -48,7 +49,7 @@ export function formatPublicCardHtml(card: StoredPublicCard): string {
   ];
   for (const keep of levels) {
     const text = build(card, keep);
-    if (Array.from(text).length <= PUBLIC_CARD_MAX_LEN) return text;
+    if (Array.from(text).length <= maxChars) return text;
   }
   return build(card, levels[levels.length - 1]);
 }

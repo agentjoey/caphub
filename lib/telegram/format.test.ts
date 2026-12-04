@@ -4,6 +4,7 @@ import { decodeDecision } from "./router";
 import { formatDeepSummary, formatResult, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput, type FailedCardInput } from "./format";
 import type { DeepAnalysis } from "../analysis/card";
 import { PUBLIC_CARD } from "./public-card.fixture";
+import { formatPublicCardHtml } from "./public-card-format";
 
 const base: DecidedCardInput = {
   status: "keep",
@@ -408,5 +409,33 @@ describe("formatResult — public card (A1-4)", () => {
       }
     });
     expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+  });
+
+  it("sheds 用法 from a large public block before cutting the owner's summary and points", () => {
+    const big = (n: number) => "字".repeat(n);
+    const publicCard = {
+      ...PUBLIC_CARD,
+      hook: big(60),
+      does: Array.from({ length: 4 }, () => ({ trigger: big(60), result: big(60) })),
+      verified: Array.from({ length: 4 }, () => big(90)),
+      good_for: [big(60), big(60), big(60)],
+      not_for: [big(60), big(60), big(60)],
+      cautions: [big(60), big(60), big(60)],
+      usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: big(300), basis: "source" as const }))
+    };
+    const alone = Array.from(formatPublicCardHtml(publicCard)).length;
+    expect(alone).toBeGreaterThan(3200);
+    expect(alone).toBeLessThanOrEqual(3800);
+    const out = formatResult({
+      ...base, status: "pending", publicCard,
+      summary: "摘".repeat(300),
+      summaryPoints: [{ label: "定位", text: "要点甲".repeat(60) }, { label: "用法", text: "要点乙".repeat(60) }]
+    });
+    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(out.text).toContain("总结：" + "摘".repeat(300));
+    expect(out.text).toContain("要点甲");
+    expect(out.text).toContain("要点乙");
+    expect(out.text).toContain("验证结论");
+    expect(out.text).not.toContain("<b>用法</b>\n[原文]");
   });
 });

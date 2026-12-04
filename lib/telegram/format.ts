@@ -1,9 +1,8 @@
-import { summaryPointLabel, type CapabilityType, type DeepAnalysis, type SummaryPoint } from "../analysis/card";
+import { summaryPointLabel, type CapabilityType, type DeepAnalysis, type StoredPublicCard, type SummaryPoint } from "../analysis/card";
 import { errorLabel, typeLabel, usageLabel } from "../library/labels";
 import { formatSerial } from "../library/serial";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
 import { publicBaseUrl } from "./capture";
-import type { StoredPublicCard } from "../analysis/card";
 import { formatPublicCardHtml } from "./public-card-format";
 import { encodeDecision } from "./router";
 import type { DecisionAction } from "./router";
@@ -239,19 +238,32 @@ function deepButton(id: string, updatedAt: string) {
   return { text: "🔬 深度分析", callback_data: encodeDecision("deep", id, updatedAt) };
 }
 
-/** The public card block as one extra line/paragraph after the title, or none. */
-function publicCardBlock(card: DecidedCardInput): string[] {
-  return card.publicCard ? [formatPublicCardHtml(card.publicCard)] : [];
+/**
+ * The public card block as one extra line/paragraph after the title, or none. `others` is the
+ * card's own text rendered without the block: the block gets whatever room that leaves (down to
+ * its smallest form), so a large public card sheds its 用法 / 验证结论 before {@link shrinkUntilFits}
+ * has to cut the owner's own summary or points.
+ */
+function publicCardBlock(card: DecidedCardInput, others: string): string[] {
+  if (!card.publicCard) return [];
+  const room = TELEGRAM_MESSAGE_MAX_LEN - Array.from(others).length - 2;
+  return [formatPublicCardHtml(card.publicCard, { maxChars: Math.max(0, room) })];
+}
+
+/** {@link shrinkUntilFits} for a card that may carry a public block: the block is sized first (see {@link publicCardBlock}), then the owner's own fields shrink around it. */
+function shrinkAroundPublicCard(card: DecidedCardInput, build: (f: ShrinkableFields, pc: string[]) => string, initial: ShrinkableFields): string {
+  const pc = publicCardBlock(card, build(initial, []));
+  return shrinkUntilFits((f) => build(f, pc), initial);
 }
 
 function formatKeep(card: DecidedCardInput): FormattedMessage {
   const serial = formatSerial(card.type, card.serial);
   const header = serial ? `✅ 已保留 · ${escapeHtml(serial)}` : "✅ 已保留";
-  const build = (f: ShrinkableFields) => {
+  const build = (f: ShrinkableFields, pc: string[]) => {
     const lines = [
       header,
       `<b>${escapeHtml(f.title)}</b>`,
-      ...publicCardBlock(card),
+      ...pc,
       metaLine(card),
       scenariosLine(f.scenarioLabels),
       tagsLine(f.tags)
@@ -262,7 +274,7 @@ function formatKeep(card: DecidedCardInput): FormattedMessage {
     lines.push(libraryLinkHtml(card.id, "详情"));
     return lines.join("\n");
   };
-  const text = shrinkUntilFits(build, { title: card.title, tags: card.tags, scenarioLabels: card.scenarioLabels });
+  const text = shrinkAroundPublicCard(card, build, { title: card.title, tags: card.tags, scenarioLabels: card.scenarioLabels });
   // A kept card is the one card deep analysis applies to (requestDeepAnalysis rejects anything
   // else), so this is where the 🔬 深度分析 button lives.
   const replyMarkup: InlineKeyboardMarkup = {
@@ -272,14 +284,14 @@ function formatKeep(card: DecidedCardInput): FormattedMessage {
 }
 
 function formatDiscard(card: DecidedCardInput): FormattedMessage {
-  const build = (f: ShrinkableFields) => {
-    const lines = ["🗑 已丢弃", `<b>${escapeHtml(f.title)}</b>`, ...publicCardBlock(card), escapeHtml(f.body ?? "")];
+  const build = (f: ShrinkableFields, pc: string[]) => {
+    const lines = ["🗑 已丢弃", `<b>${escapeHtml(f.title)}</b>`, ...pc, escapeHtml(f.body ?? "")];
     const score = scoreLine(card.score, card.scoreReason);
     if (score) lines.push(score);
     lines.push(libraryLinkHtml(card.id, "详情"));
     return lines.join("\n");
   };
-  const text = shrinkUntilFits(build, { title: card.title, tags: [], scenarioLabels: [], body: card.suggestedReason });
+  const text = shrinkAroundPublicCard(card, build, { title: card.title, tags: [], scenarioLabels: [], body: card.suggestedReason });
   return { text };
 }
 
@@ -297,10 +309,10 @@ function suggestedVerdictLabel(v: "keep" | "discard"): string {
  */
 function formatPending(card: DecidedCardInput): FormattedMessage {
   const summary = truncate(card.summary, PENDING_SUMMARY_MAX_LEN);
-  const build = (f: ShrinkableFields) => {
+  const build = (f: ShrinkableFields, pc: string[]) => {
     const paragraphs = [
       `<b>${escapeHtml(f.title)}</b>`,
-      ...publicCardBlock(card),
+      ...pc,
       `建议：${suggestedVerdictLabel(card.suggestedVerdict)} · ${escapeHtml(card.suggestedReason)}`,
       `总结：${escapeHtml(f.body ?? "")}`
     ];
@@ -311,7 +323,7 @@ function formatPending(card: DecidedCardInput): FormattedMessage {
     if (score) paragraphs.push(score);
     return paragraphs.join("\n\n");
   };
-  const text = shrinkUntilFits(build, { title: card.title, tags: card.tags, scenarioLabels: card.scenarioLabels, body: summary, points: card.summaryPoints });
+  const text = shrinkAroundPublicCard(card, build, { title: card.title, tags: card.tags, scenarioLabels: card.scenarioLabels, body: summary, points: card.summaryPoints });
   const replyMarkup: InlineKeyboardMarkup = {
     inline_keyboard: [
       [

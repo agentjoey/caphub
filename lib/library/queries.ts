@@ -63,7 +63,7 @@ function escapeLike(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
 
-function toIso<T extends object>(row: T): T {
+function toRow<T extends object>(row: T): T {
   const out = { ...row } as Record<string, unknown>;
   for (const [k, v] of Object.entries(out)) if (v instanceof Date) out[k] = v.toISOString();
   // Raw jsonb from the shared card select: only ever surfaced through the safe parser.
@@ -85,7 +85,7 @@ async function paged(
     `SELECT ${CARD_COLUMNS}${extraColumns ? `, ${extraColumns}` : ""}
      FROM caphub_v2.capabilities cb JOIN caphub_v2.captures c ON c.id = cb.capture_id
      WHERE ${where} ORDER BY ${orderBy} LIMIT $${n + 1} OFFSET $${n + 2}`,
-    [...values, PAGE_SIZE, (p - 1) * PAGE_SIZE])).rows.map(toIso);
+    [...values, PAGE_SIZE, (p - 1) * PAGE_SIZE])).rows.map(toRow);
   const total = Number((await pool.query<{ total: string }>(
     `SELECT count(*)::text AS total FROM caphub_v2.capabilities cb WHERE ${where}`, values)).rows[0]?.total ?? 0);
   return { items, total };
@@ -354,7 +354,7 @@ export async function getCapabilityDetail(pool: Q, id: string): Promise<Capabili
      FROM caphub_v2.analysis_steps WHERE run_id = $1 ORDER BY id`, [row.runId])).rows;
   const search = steps.find((s) => s.step === "search" && s.ok)?.output as { sources?: Array<{ title: string; url: string }> } | undefined;
   const video = buildVideoDetail(row.capture.url, steps.map((s) => ({ step: s.step, provider: s.provider, ok: s.ok, output: s.output })));
-  const rest = toIso(rowRest);
+  const rest = toRow(rowRest);
   return {
     ...rest,
     supersededBySerial,

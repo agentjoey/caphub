@@ -55,9 +55,20 @@ describe("formatPublicCardHtml", () => {
       cautions: ["&".repeat(60), "&".repeat(60), "&".repeat(60)],
       usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
     };
+    // Middle state: only 用法 overshoots, so 验证结论 stays.
+    const usageHeavy = { ...PUBLIC_CARD, usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const })) };
+    const middle = formatPublicCardHtml(usageHeavy);
+    expect(middle).not.toContain("用法");
+    expect(middle).toContain("验证结论");
     const text = formatPublicCardHtml(card);
     expect(Array.from(text).length).toBeLessThanOrEqual(PUBLIC_CARD_MAX_LEN);
     expect(text).not.toContain("用法");
+    expect(text).not.toContain("验证结论");
     expect(text).toContain("<b>能帮你干什么</b>");
+  });
+
+  it("collapses newlines in usage text so no markup spans a line", () => {
+    const text = formatPublicCardHtml({ ...PUBLIC_CARD, usage: [{ kind: "install", text: "a\n\n  b\r\nc", basis: "source" }] });
+    expect(text).toContain("<code>a b c</code>");
   });
 });
