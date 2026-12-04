@@ -94,7 +94,7 @@ export const PUBLIC_CARD_INSTRUCTIONS = [
   "good_for / not_for：各 1–2 条，每条不超过 40 字，写什么样的人、在什么情况下适合用 / 不适合用。",
   "setup：装好或打开就能直接用填 ready；要注册账号、申请密钥、改配置文件或自己部署才能用填 config。",
   "cautions：0–3 条用之前该知道的事（如要付费、要上传个人资料、只支持某个平台），每条不超过 40 字；没有就给空数组，不要硬凑。",
-  "public_card.usage（不是顶层的 usage，那个照旧填 integrate 或 reference）：0–6 条上手步骤，按先后顺序。kind 填 install（安装命令）、prompt（可以直接复制发给 AI 的话）或 step（一步操作说明，用大白话写）；text 每条不超过 300 字，放不下的长提示词不要收。每条都必须标 basis：只有「原始输入」、提取结果或「联网来源」里原样给出的内容才标 source；你自己写的、改写的、翻译的、补全的或合并的，一律标 inferred；拿不准就标 inferred。",
+  "public_card.usage（不是顶层的 usage，那个照旧填 integrate 或 reference）：0–6 条上手步骤，按先后顺序。kind 填 install（安装命令）、prompt（可以直接复制发给 AI 的话）或 step（一步操作说明，用大白话写）；install 的 text 只放能直接复制运行的命令本身，说明文字另写一条 step；不许编造命令，也不许用 <占位符>，来源里没有确切命令就写成 step（比如「去官网按说明安装」）；text 每条不超过 300 字，放不下的长提示词不要收。每条都必须标 basis：只有「原始输入」、提取结果或「联网来源」里原样给出的内容才标 source；你自己写的、改写的、翻译的、补全的或合并的，一律标 inferred；拿不准就标 inferred。",
   "ai_related（顶层字段，不放在 public_card 里）：内容与 AI 有关（模型、agent、提示词、AI 工具或 AI 玩法）填 true，否则填 false。"
 ].join("\n");
 

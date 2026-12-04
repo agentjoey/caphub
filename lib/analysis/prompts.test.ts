@@ -448,6 +448,12 @@ describe("PUBLIC_CARD_INSTRUCTIONS", () => {
     expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/一律标 inferred/);
   });
 
+  it("keeps install items to a bare runnable command and forbids invented commands or placeholders", () => {
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("install 的 text 只放能直接复制运行的命令本身，说明文字另写一条 step");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("不许编造命令，也不许用 <占位符>");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("去官网按说明安装");
+  });
+
   it("nests the fields in public_card and keeps public_card.usage apart from the top-level usage", () => {
     expect(PUBLIC_CARD_INSTRUCTIONS).toContain("以下字段都放在 public_card 对象里");
     expect(PUBLIC_CARD_INSTRUCTIONS).toContain("public_card.usage（不是顶层的 usage");
