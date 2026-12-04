@@ -1,0 +1,657 @@
+{
+ "exportedAt": "2026-12-04",
+ "source": "caphub_v2.capabilities (status=active, verdict<>discard, source_facts.repo_url on github.com) joined to captures.created_at",
+ "rows": [
+  {
+   "serial": 13,
+   "type": "tool",
+   "repo": "d4vinci/scrapling",
+   "starsAtIntake": 82578,
+   "capturedAt": "2026-09-19T11:24:44.492Z"
+  },
+  {
+   "serial": 1,
+   "type": "model",
+   "repo": "shiyu-coder/kronos",
+   "starsAtIntake": 39274,
+   "capturedAt": "2026-09-19T11:25:01.294Z"
+  },
+  {
+   "serial": 2,
+   "type": "skill",
+   "repo": "geeklee/srt-whiteboard-animation",
+   "starsAtIntake": 3387,
+   "capturedAt": "2026-09-19T11:25:28.084Z"
+  },
+  {
+   "serial": 3,
+   "type": "tool",
+   "repo": "zackriya-solutions/meetily",
+   "starsAtIntake": 30963,
+   "capturedAt": "2026-09-19T14:23:32.916Z"
+  },
+  {
+   "serial": 4,
+   "type": "skill",
+   "repo": "earthtojake/text-to-cad",
+   "starsAtIntake": 16181,
+   "capturedAt": "2026-09-19T14:31:28.553Z"
+  },
+  {
+   "serial": 5,
+   "type": "skill",
+   "repo": "coreyhaines31/marketingskills",
+   "starsAtIntake": 50976,
+   "capturedAt": "2026-09-19T14:31:53.081Z"
+  },
+  {
+   "serial": 7,
+   "type": "skill",
+   "repo": "heygen-com/hyperframes",
+   "starsAtIntake": 51851,
+   "capturedAt": "2026-09-19T14:32:04.574Z"
+  },
+  {
+   "serial": 6,
+   "type": "tool",
+   "repo": "debpalash/voicestudio",
+   "starsAtIntake": 33400,
+   "capturedAt": "2026-09-19T16:23:19.770Z"
+  },
+  {
+   "serial": 8,
+   "type": "tool",
+   "repo": "hypit-ai/hypit",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-20T01:48:51.360Z"
+  },
+  {
+   "serial": 9,
+   "type": "tool",
+   "repo": "chaitanyagiri/munder-difflin",
+   "starsAtIntake": 7723,
+   "capturedAt": "2026-09-20T02:16:15.514Z"
+  },
+  {
+   "serial": 10,
+   "type": "prompt",
+   "repo": "youmind-openlab/awesome-gpt-image-2",
+   "starsAtIntake": 9922,
+   "capturedAt": "2026-09-20T02:17:39.343Z"
+  },
+  {
+   "serial": 11,
+   "type": "tool",
+   "repo": "lnkiai/m3e-canvas",
+   "starsAtIntake": 7755,
+   "capturedAt": "2026-09-20T02:36:33.153Z"
+  },
+  {
+   "serial": 14,
+   "type": "tool",
+   "repo": "hkuds/deeptutor",
+   "starsAtIntake": 40066,
+   "capturedAt": "2026-09-20T05:48:31.568Z"
+  },
+  {
+   "serial": 15,
+   "type": "tool",
+   "repo": "alibaba/open-code-review",
+   "starsAtIntake": 38227,
+   "capturedAt": "2026-09-20T09:09:29.291Z"
+  },
+  {
+   "serial": 16,
+   "type": "tool",
+   "repo": "web1992/github-trending",
+   "starsAtIntake": 2,
+   "capturedAt": "2026-09-20T09:09:31.469Z"
+  },
+  {
+   "serial": 17,
+   "type": "skill",
+   "repo": "ayghri/i-have-adhd",
+   "starsAtIntake": 49088,
+   "capturedAt": "2026-09-20T09:09:33.766Z"
+  },
+  {
+   "serial": 19,
+   "type": "tool",
+   "repo": "stablyai/orca",
+   "starsAtIntake": 73311,
+   "capturedAt": "2026-09-20T09:20:33.940Z"
+  },
+  {
+   "serial": 20,
+   "type": "skill",
+   "repo": "panniantong/agent-reach",
+   "starsAtIntake": 83749,
+   "capturedAt": "2026-09-20T09:20:35.720Z"
+  },
+  {
+   "serial": 21,
+   "type": "skill",
+   "repo": "blader/humanizer",
+   "starsAtIntake": 50538,
+   "capturedAt": "2026-09-20T09:20:37.353Z"
+  },
+  {
+   "serial": 31,
+   "type": "skill",
+   "repo": "greensock/gsap-skills",
+   "starsAtIntake": 15505,
+   "capturedAt": "2026-09-20T09:48:37.981Z"
+  },
+  {
+   "serial": 32,
+   "type": "tool",
+   "repo": "lucide-icons/lucide",
+   "starsAtIntake": 24618,
+   "capturedAt": "2026-09-20T09:59:23.840Z"
+  },
+  {
+   "serial": 36,
+   "type": "model",
+   "repo": "ampixa/sanotts",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-20T10:27:36.607Z"
+  },
+  {
+   "serial": 37,
+   "type": "model",
+   "repo": "hojoai/hojo-tts-light",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-20T10:27:38.876Z"
+  },
+  {
+   "serial": 38,
+   "type": "model",
+   "repo": "multimodal-art-projection/yue",
+   "starsAtIntake": 9886,
+   "capturedAt": "2026-09-20T10:27:53.906Z"
+  },
+  {
+   "serial": 43,
+   "type": "skill",
+   "repo": "higgsfield-ai/skills",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-20T10:38:54.561Z"
+  },
+  {
+   "serial": 47,
+   "type": "tool",
+   "repo": "jarrodwatts/jev-trader",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-20T16:34:00.661Z"
+  },
+  {
+   "serial": 48,
+   "type": "tool",
+   "repo": "koala73/worldmonitor",
+   "starsAtIntake": 87085,
+   "capturedAt": "2026-09-20T17:05:02.631Z"
+  },
+  {
+   "serial": 50,
+   "type": "tool",
+   "repo": "ruvnet/ruview",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-20T17:08:16.571Z"
+  },
+  {
+   "serial": 61,
+   "type": "tool",
+   "repo": "pascalorg/editor",
+   "starsAtIntake": 24171,
+   "capturedAt": "2026-09-20T17:08:45.610Z"
+  },
+  {
+   "serial": 60,
+   "type": "tool",
+   "repo": "calesthio/openmontage",
+   "starsAtIntake": 60423,
+   "capturedAt": "2026-09-20T17:09:19.419Z"
+  },
+  {
+   "serial": 59,
+   "type": "skill",
+   "repo": "anysearch-ai/anysearch-skill",
+   "starsAtIntake": 6243,
+   "capturedAt": "2026-09-20T17:10:32.226Z"
+  },
+  {
+   "serial": 51,
+   "type": "tool",
+   "repo": "shadcn-ui/ui",
+   "starsAtIntake": 124000,
+   "capturedAt": "2026-09-20T17:18:14.287Z"
+  },
+  {
+   "serial": 52,
+   "type": "tool",
+   "repo": "usestrix/strix",
+   "starsAtIntake": 63836,
+   "capturedAt": "2026-09-20T17:18:16.725Z"
+  },
+  {
+   "serial": 57,
+   "type": "tool",
+   "repo": "openhands/openhands",
+   "starsAtIntake": 88621,
+   "capturedAt": "2026-09-20T17:20:16.140Z"
+  },
+  {
+   "serial": 53,
+   "type": "tool",
+   "repo": "davidhdev/react-bits",
+   "starsAtIntake": 47697,
+   "capturedAt": "2026-09-20T17:20:54.839Z"
+  },
+  {
+   "serial": 54,
+   "type": "tool",
+   "repo": "nexu-io/open-design",
+   "starsAtIntake": 97262,
+   "capturedAt": "2026-09-20T17:22:10.257Z"
+  },
+  {
+   "serial": 56,
+   "type": "tool",
+   "repo": "andrewyng/aisuite",
+   "starsAtIntake": 16280,
+   "capturedAt": "2026-09-20T17:25:01.891Z"
+  },
+  {
+   "serial": 55,
+   "type": "skill",
+   "repo": "makio64/animejs-v4-ai-guidelines",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-20T17:27:15.181Z"
+  },
+  {
+   "serial": 64,
+   "type": "tool",
+   "repo": "sillytavern/sillytavern",
+   "starsAtIntake": 33608,
+   "capturedAt": "2026-09-21T01:15:54.551Z"
+  },
+  {
+   "serial": 66,
+   "type": "skill",
+   "repo": "oil-oil/oil-motion",
+   "starsAtIntake": 2418,
+   "capturedAt": "2026-09-21T14:45:21.084Z"
+  },
+  {
+   "serial": 67,
+   "type": "model",
+   "repo": "nandhakishorm/laya",
+   "starsAtIntake": 4180,
+   "capturedAt": "2026-09-22T09:02:35.867Z"
+  },
+  {
+   "serial": 73,
+   "type": "experience",
+   "repo": "nandhakishorm/laya",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-22T13:15:53.987Z"
+  },
+  {
+   "serial": 74,
+   "type": "skill",
+   "repo": "leonxlnx/taste-skill",
+   "starsAtIntake": 89252,
+   "capturedAt": "2026-09-22T16:49:12.389Z"
+  },
+  {
+   "serial": 81,
+   "type": "tool",
+   "repo": "denoland/deno",
+   "starsAtIntake": null,
+   "capturedAt": "2026-09-23T15:35:54.873Z"
+  },
+  {
+   "serial": 82,
+   "type": "skill",
+   "repo": "o1l/codex-deepseek-subagent",
+   "starsAtIntake": 6,
+   "capturedAt": "2026-09-23T17:43:40.406Z"
+  },
+  {
+   "serial": 84,
+   "type": "plugin",
+   "repo": "oil-eu/oil-dsh-oil-creator",
+   "starsAtIntake": 172,
+   "capturedAt": "2026-09-24T02:25:45.706Z"
+  },
+  {
+   "serial": 85,
+   "type": "skill",
+   "repo": "chuspeeism/dashi-ppt-skill",
+   "starsAtIntake": 8736,
+   "capturedAt": "2026-09-25T05:17:49.019Z"
+  },
+  {
+   "serial": 88,
+   "type": "tool",
+   "repo": "hanzzzzz000/iv8",
+   "starsAtIntake": 574,
+   "capturedAt": "2026-09-26T03:19:03.576Z"
+  },
+  {
+   "serial": 87,
+   "type": "skill",
+   "repo": "voltagent/awesome-design-md",
+   "starsAtIntake": 117957,
+   "capturedAt": "2026-09-26T03:19:05.134Z"
+  },
+  {
+   "serial": 91,
+   "type": "plugin",
+   "repo": "oil-oil/dsh-oil-creator",
+   "starsAtIntake": 192,
+   "capturedAt": "2026-09-26T05:41:07.002Z"
+  },
+  {
+   "serial": 94,
+   "type": "plugin",
+   "repo": "anthropics/knowledge-work-plugins",
+   "starsAtIntake": 25694,
+   "capturedAt": "2026-09-27T06:36:18.146Z"
+  },
+  {
+   "serial": 95,
+   "type": "skill",
+   "repo": "browser-use/video-use",
+   "starsAtIntake": 27476,
+   "capturedAt": "2026-09-28T14:35:48.793Z"
+  },
+  {
+   "serial": 110,
+   "type": "prompt",
+   "repo": "joeseesun/opus-video-prompts",
+   "starsAtIntake": 104,
+   "capturedAt": "2026-09-30T18:14:45.287Z"
+  },
+  {
+   "serial": 114,
+   "type": "tool",
+   "repo": "facebook/astryx",
+   "starsAtIntake": 13505,
+   "capturedAt": "2026-09-30T19:58:30.845Z"
+  },
+  {
+   "serial": 117,
+   "type": "tool",
+   "repo": "usekaneo/kaneo",
+   "starsAtIntake": null,
+   "capturedAt": "2026-10-01T15:32:16.336Z"
+  },
+  {
+   "serial": 118,
+   "type": "skill",
+   "repo": "tt-a1i/archify",
+   "starsAtIntake": 74473,
+   "capturedAt": "2026-10-02T01:15:34.706Z"
+  },
+  {
+   "serial": 119,
+   "type": "skill",
+   "repo": "affaan-m/ecc",
+   "starsAtIntake": 270721,
+   "capturedAt": "2026-10-02T01:15:36.414Z"
+  },
+  {
+   "serial": 120,
+   "type": "skill",
+   "repo": "hypit-ai/hypit",
+   "starsAtIntake": 18667,
+   "capturedAt": "2026-10-02T06:44:45.128Z"
+  },
+  {
+   "serial": 121,
+   "type": "skill",
+   "repo": "oil-oil/oil-ui",
+   "starsAtIntake": 186,
+   "capturedAt": "2026-10-03T10:34:58.145Z"
+  },
+  {
+   "serial": 149,
+   "type": "prompt",
+   "repo": "joeseesun/opus-video-prompts",
+   "starsAtIntake": 810,
+   "capturedAt": "2026-10-07T19:09:19.631Z"
+  },
+  {
+   "serial": 122,
+   "type": "tool",
+   "repo": "morluto/rea",
+   "starsAtIntake": 16501,
+   "capturedAt": "2026-10-08T04:18:47.255Z"
+  },
+  {
+   "serial": 124,
+   "type": "tool",
+   "repo": "librespark/libretv",
+   "starsAtIntake": 14671,
+   "capturedAt": "2026-10-12T23:09:39.397Z"
+  },
+  {
+   "serial": 125,
+   "type": "tool",
+   "repo": "vxcontrol/pentagi",
+   "starsAtIntake": 29384,
+   "capturedAt": "2026-10-14T23:10:37.519Z"
+  },
+  {
+   "serial": 127,
+   "type": "tool",
+   "repo": "jazzenchen/agent-hud-open",
+   "starsAtIntake": 101,
+   "capturedAt": "2026-10-15T16:41:25.718Z"
+  },
+  {
+   "serial": 126,
+   "type": "tool",
+   "repo": "jhaizhou-ops/d2r-mobile",
+   "starsAtIntake": 2981,
+   "capturedAt": "2026-10-15T16:41:28.073Z"
+  },
+  {
+   "serial": 129,
+   "type": "skill",
+   "repo": "wheresryan22/anatomy",
+   "starsAtIntake": 15839,
+   "capturedAt": "2026-10-16T14:55:14.665Z"
+  },
+  {
+   "serial": 130,
+   "type": "skill",
+   "repo": "aevans-eng/seo-skill",
+   "starsAtIntake": 14,
+   "capturedAt": "2026-10-18T17:20:09.965Z"
+  },
+  {
+   "serial": 131,
+   "type": "skill",
+   "repo": "garrettjsmith/localseoskills",
+   "starsAtIntake": 127,
+   "capturedAt": "2026-10-18T17:20:12.010Z"
+  },
+  {
+   "serial": 132,
+   "type": "skill",
+   "repo": "agricidaniel/claude-blog",
+   "starsAtIntake": 2419,
+   "capturedAt": "2026-10-18T17:20:13.525Z"
+  },
+  {
+   "serial": 133,
+   "type": "skill",
+   "repo": "zubair-trabzada/geo-seo-claude",
+   "starsAtIntake": 11095,
+   "capturedAt": "2026-10-18T17:20:15.013Z"
+  },
+  {
+   "serial": 134,
+   "type": "plugin",
+   "repo": "agricidaniel/claude-seo",
+   "starsAtIntake": 19174,
+   "capturedAt": "2026-10-18T17:20:16.526Z"
+  },
+  {
+   "serial": 135,
+   "type": "skill",
+   "repo": "larashero3-dotcom/lieflat-less-ai-tone",
+   "starsAtIntake": 2918,
+   "capturedAt": "2026-10-18T18:10:53.178Z"
+  },
+  {
+   "serial": 136,
+   "type": "tool",
+   "repo": "zju-real/easel",
+   "starsAtIntake": 3826,
+   "capturedAt": "2026-10-18T18:10:55.469Z"
+  },
+  {
+   "serial": 137,
+   "type": "tool",
+   "repo": "google-research/harness2",
+   "starsAtIntake": 11561,
+   "capturedAt": "2026-10-19T22:48:19.195Z"
+  },
+  {
+   "serial": 138,
+   "type": "tool",
+   "repo": "citrolabs/ego-lite",
+   "starsAtIntake": 17810,
+   "capturedAt": "2026-10-20T04:14:48.575Z"
+  },
+  {
+   "serial": 139,
+   "type": "tool",
+   "repo": "nanmicoder/mediacrawler",
+   "starsAtIntake": 67904,
+   "capturedAt": "2026-10-24T03:52:11.455Z"
+  },
+  {
+   "serial": 140,
+   "type": "skill",
+   "repo": "larashero3-dotcom/lieflat-less-ai-tone",
+   "starsAtIntake": 3966,
+   "capturedAt": "2026-10-24T06:35:08.993Z"
+  },
+  {
+   "serial": 142,
+   "type": "tool",
+   "repo": "remotion-dev/remotion",
+   "starsAtIntake": 66934,
+   "capturedAt": "2026-10-24T12:46:28.359Z"
+  },
+  {
+   "serial": 151,
+   "type": "tool",
+   "repo": "yangshun2005/openmausbot-cn",
+   "starsAtIntake": 4,
+   "capturedAt": "2026-11-04T17:27:22.525Z"
+  },
+  {
+   "serial": 152,
+   "type": "model",
+   "repo": "memtensor/memt-1.0",
+   "starsAtIntake": 521,
+   "capturedAt": "2026-11-04T17:29:15.110Z"
+  },
+  {
+   "serial": 153,
+   "type": "skill",
+   "repo": "heydamir/unslop",
+   "starsAtIntake": 8807,
+   "capturedAt": "2026-11-04T17:44:24.416Z"
+  },
+  {
+   "serial": 154,
+   "type": "tool",
+   "repo": "reason-machines/reason-network",
+   "starsAtIntake": 1627,
+   "capturedAt": "2026-11-06T16:13:55.810Z"
+  },
+  {
+   "serial": 155,
+   "type": "skill",
+   "repo": "wesbos/3d-model-anything",
+   "starsAtIntake": 2816,
+   "capturedAt": "2026-11-06T16:15:40.451Z"
+  },
+  {
+   "serial": 156,
+   "type": "tool",
+   "repo": "alchaincyf/huashu-bird-sticker",
+   "starsAtIntake": 699,
+   "capturedAt": "2026-11-06T18:17:03.301Z"
+  },
+  {
+   "serial": 157,
+   "type": "skill",
+   "repo": "mshumer/unslop",
+   "starsAtIntake": 561,
+   "capturedAt": "2026-11-07T14:18:58.782Z"
+  },
+  {
+   "serial": 158,
+   "type": "skill",
+   "repo": "tt-a1i/archify",
+   "starsAtIntake": 94398,
+   "capturedAt": "2026-11-07T16:58:53.324Z"
+  },
+  {
+   "serial": 161,
+   "type": "tool",
+   "repo": "louislam/uptime-kuma",
+   "starsAtIntake": 94647,
+   "capturedAt": "2026-11-19T17:04:57.193Z"
+  },
+  {
+   "serial": 163,
+   "type": "skill",
+   "repo": "tradermonty/claude-trading-skills",
+   "starsAtIntake": 7191,
+   "capturedAt": "2026-11-19T17:04:58.804Z"
+  },
+  {
+   "serial": 166,
+   "type": "tool",
+   "repo": "reason-machines/reason-network",
+   "starsAtIntake": 1788,
+   "capturedAt": "2026-11-19T17:12:13.082Z"
+  },
+  {
+   "serial": 169,
+   "type": "tool",
+   "repo": "debpalash/voicestudio",
+   "starsAtIntake": 118199,
+   "capturedAt": "2026-11-25T15:21:27.039Z"
+  },
+  {
+   "serial": 171,
+   "type": "model",
+   "repo": "sandai-org/magi-2-preview",
+   "starsAtIntake": 745,
+   "capturedAt": "2026-11-25T15:21:29.086Z"
+  },
+  {
+   "serial": 168,
+   "type": "tool",
+   "repo": "unslothai/unsloth",
+   "starsAtIntake": null,
+   "capturedAt": "2026-11-25T15:21:30.495Z"
+  },
+  {
+   "serial": 170,
+   "type": "plugin",
+   "repo": "benjiyaya/comfyui-reavideobreakdown",
+   "starsAtIntake": 145,
+   "capturedAt": "2026-11-25T15:21:31.949Z"
+  }
+ ]
+}

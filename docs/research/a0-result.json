@@ -1,0 +1,1574 @@
+{
+ "generatedAt": "2026-12-04T03:13:05.056Z",
+ "newThreshold": 1000,
+ "results": [
+  {
+   "repo": "d4vinci/scrapling",
+   "serials": [
+    13
+   ],
+   "capturedAt": "2026-09-19T11:24:44.492Z",
+   "createdAt": "2024-10-13T20:29:53Z",
+   "starsNow": 107873,
+   "starsAtCapture": 105045,
+   "group": "established",
+   "shareAfterCapture": 0.026216013274869523,
+   "uniformShare": 0.09683925261087754,
+   "lift": 0.27071680716301594,
+   "halfDate": "2026-02-26",
+   "leadToHalfDays": -205,
+   "peakWeek": "2026-02-22",
+   "leadToPeakDays": -209
+  },
+  {
+   "repo": "shiyu-coder/kronos",
+   "serials": [
+    1
+   ],
+   "capturedAt": "2026-09-19T11:25:01.294Z",
+   "createdAt": "2025-07-01T02:54:32Z",
+   "starsNow": 48453,
+   "starsAtCapture": 47626,
+   "group": "established",
+   "shareAfterCapture": 0.017068086599384972,
+   "uniformShare": 0.14521402330498853,
+   "lift": 0.11753745410343322,
+   "halfDate": "2025-10-18",
+   "leadToHalfDays": -336,
+   "peakWeek": "2026-04-07",
+   "leadToPeakDays": -165
+  },
+  {
+   "repo": "geeklee/srt-whiteboard-animation",
+   "serials": [
+    2
+   ],
+   "capturedAt": "2026-09-19T11:25:28.084Z",
+   "createdAt": "2026-07-27T16:22:49Z",
+   "starsNow": 5990,
+   "starsAtCapture": 4056,
+   "group": "established",
+   "shareAfterCapture": 0.32287145242070114,
+   "uniformShare": 0.5844507258247185,
+   "lift": 0.5524357112656455,
+   "halfDate": "2026-09-11",
+   "leadToHalfDays": -8,
+   "peakWeek": "2026-09-07",
+   "leadToPeakDays": -12
+  },
+  {
+   "repo": "zackriya-solutions/meetily",
+   "serials": [
+    3
+   ],
+   "capturedAt": "2026-09-19T14:23:32.916Z",
+   "createdAt": "2024-12-26T12:52:14Z",
+   "starsNow": 33264,
+   "starsAtCapture": 31073,
+   "group": "established",
+   "shareAfterCapture": 0.06586700336700337,
+   "uniformShare": 0.10674764444573552,
+   "lift": 0.6170347243632756,
+   "halfDate": "2026-06-14",
+   "leadToHalfDays": -97,
+   "peakWeek": "2026-07-02",
+   "leadToPeakDays": -79
+  },
+  {
+   "repo": "earthtojake/text-to-cad",
+   "serials": [
+    4
+   ],
+   "capturedAt": "2026-09-19T14:31:28.553Z",
+   "createdAt": "2026-04-22T01:09:45Z",
+   "starsNow": 28075,
+   "starsAtCapture": 22650,
+   "group": "established",
+   "shareAfterCapture": 0.19323241317898487,
+   "uniformShare": 0.3340720435497428,
+   "lift": 0.5784153954511099,
+   "halfDate": "2026-06-03",
+   "leadToHalfDays": -108,
+   "peakWeek": "2026-04-22",
+   "leadToPeakDays": -151
+  },
+  {
+   "repo": "coreyhaines31/marketingskills",
+   "serials": [
+    5
+   ],
+   "capturedAt": "2026-09-19T14:31:53.081Z",
+   "createdAt": "2026-01-15T19:45:23Z",
+   "starsNow": 64227,
+   "starsAtCapture": 62225,
+   "group": "established",
+   "shareAfterCapture": 0.03117069145374998,
+   "uniformShare": 0.23433464403141852,
+   "lift": 0.13301785394382726,
+   "halfDate": "2026-03-10",
+   "leadToHalfDays": -193,
+   "peakWeek": "2026-01-15",
+   "leadToPeakDays": -247
+  },
+  {
+   "repo": "heygen-com/hyperframes",
+   "serials": [
+    7
+   ],
+   "capturedAt": "2026-09-19T14:32:04.574Z",
+   "createdAt": "2026-03-10T01:51:06Z",
+   "starsNow": 95430,
+   "starsAtCapture": 82258,
+   "group": "established",
+   "shareAfterCapture": 0.13802787383422405,
+   "uniformShare": 0.2807155973021133,
+   "lift": 0.49170005215518864,
+   "halfDate": "2026-05-07",
+   "leadToHalfDays": -135,
+   "peakWeek": "2026-04-14",
+   "leadToPeakDays": -159
+  },
+  {
+   "repo": "debpalash/voicestudio",
+   "serials": [
+    6,
+    169
+   ],
+   "capturedAt": "2026-09-19T16:23:19.770Z",
+   "createdAt": "2026-04-09T21:40:26Z",
+   "starsNow": 122313,
+   "starsAtCapture": 79618,
+   "group": "established",
+   "shareAfterCapture": 0.34906346831489704,
+   "uniformShare": 0.3167145173519763,
+   "lift": 1.10213914800429,
+   "halfDate": "2026-09-13",
+   "leadToHalfDays": -6,
+   "peakWeek": "2026-09-03",
+   "leadToPeakDays": -16
+  },
+  {
+   "repo": "hypit-ai/hypit",
+   "serials": [
+    8,
+    120
+   ],
+   "capturedAt": "2026-09-20T01:48:51.360Z",
+   "createdAt": "2026-07-29T18:49:19Z",
+   "starsNow": 32329,
+   "starsAtCapture": 23099,
+   "group": "established",
+   "shareAfterCapture": 0.2855021807046305,
+   "uniformShare": 0.5893881976643753,
+   "lift": 0.4844043057462249,
+   "halfDate": "2026-09-16",
+   "leadToHalfDays": -3,
+   "peakWeek": "2026-09-09",
+   "leadToPeakDays": -10
+  },
+  {
+   "repo": "chaitanyagiri/munder-difflin",
+   "serials": [
+    9
+   ],
+   "capturedAt": "2026-09-20T02:16:15.514Z",
+   "createdAt": "2026-05-31T15:25:05Z",
+   "starsNow": 10413,
+   "starsAtCapture": 9627,
+   "group": "established",
+   "shareAfterCapture": 0.07548256986459234,
+   "uniformShare": 0.40237434396998156,
+   "lift": 0.18759289948720884,
+   "halfDate": "2026-09-06",
+   "leadToHalfDays": -13,
+   "peakWeek": "2026-08-30",
+   "leadToPeakDays": -20
+  },
+  {
+   "repo": "youmind-openlab/awesome-gpt-image-2",
+   "serials": [
+    10
+   ],
+   "capturedAt": "2026-09-20T02:17:39.343Z",
+   "createdAt": "2026-04-16T13:57:42Z",
+   "starsNow": 10363,
+   "starsAtCapture": 10242,
+   "group": "established",
+   "shareAfterCapture": 0.011676155553411175,
+   "uniformShare": 0.32406707160863923,
+   "lift": 0.03603005851675028,
+   "halfDate": "2026-04-27",
+   "leadToHalfDays": -146,
+   "peakWeek": "2026-04-23",
+   "leadToPeakDays": -150
+  },
+  {
+   "repo": "lnkiai/m3e-canvas",
+   "serials": [
+    11
+   ],
+   "capturedAt": "2026-09-20T02:36:33.153Z",
+   "createdAt": "2026-09-02T04:36:34Z",
+   "starsNow": 11069,
+   "starsAtCapture": 10759,
+   "group": "established",
+   "shareAfterCapture": 0.028006143283042732,
+   "uniformShare": 0.8072276061422766,
+   "lift": 0.03469423378232007,
+   "halfDate": "2026-09-05",
+   "leadToHalfDays": -14,
+   "peakWeek": "2026-09-02",
+   "leadToPeakDays": -18
+  },
+  {
+   "repo": "hkuds/deeptutor",
+   "serials": [
+    14
+   ],
+   "capturedAt": "2026-09-20T05:48:31.568Z",
+   "createdAt": "2025-12-28T15:35:54Z",
+   "starsNow": 65449,
+   "starsAtCapture": 62064,
+   "group": "established",
+   "shareAfterCapture": 0.051719659582270164,
+   "uniformShare": 0.21995753105259114,
+   "lift": 0.2351347523077269,
+   "halfDate": "2026-01-20",
+   "leadToHalfDays": -243,
+   "peakWeek": "2026-01-04",
+   "leadToPeakDays": -259
+  },
+  {
+   "repo": "alibaba/open-code-review",
+   "serials": [
+    15
+   ],
+   "capturedAt": "2026-09-20T09:09:29.291Z",
+   "createdAt": "2026-05-18T02:16:36Z",
+   "starsNow": 58080,
+   "starsAtCapture": 49648,
+   "group": "established",
+   "shareAfterCapture": 0.14517906336088154,
+   "uniformShare": 0.3736891962608378,
+   "lift": 0.38850216921857567,
+   "halfDate": "2026-09-15",
+   "leadToHalfDays": -5,
+   "peakWeek": "2026-09-14",
+   "leadToPeakDays": -6
+  },
+  {
+   "repo": "web1992/github-trending",
+   "serials": [
+    16
+   ],
+   "capturedAt": "2026-09-20T09:09:31.469Z",
+   "createdAt": "2026-03-13T13:26:02Z",
+   "starsNow": 2,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (0; 2 stars on GitHub)"
+  },
+  {
+   "repo": "ayghri/i-have-adhd",
+   "serials": [
+    17
+   ],
+   "capturedAt": "2026-09-20T09:09:33.766Z",
+   "createdAt": "2026-05-13T20:42:06Z",
+   "starsNow": 64046,
+   "starsAtCapture": 57964,
+   "group": "established",
+   "shareAfterCapture": 0.09496299534709428,
+   "uniformShare": 0.3659464943432393,
+   "lift": 0.2594996722608956,
+   "halfDate": "2026-09-11",
+   "leadToHalfDays": -9,
+   "peakWeek": "2026-09-09",
+   "leadToPeakDays": -11
+  },
+  {
+   "repo": "stablyai/orca",
+   "serials": [
+    19
+   ],
+   "capturedAt": "2026-09-20T09:20:33.940Z",
+   "createdAt": "2026-03-17T03:28:57Z",
+   "starsNow": 154519,
+   "starsAtCapture": 107021,
+   "group": "established",
+   "shareAfterCapture": 0.30739261838349974,
+   "uniformShare": 0.285297511276067,
+   "lift": 1.0774458459472942,
+   "halfDate": "2026-09-11",
+   "leadToHalfDays": -9,
+   "peakWeek": "2026-09-01",
+   "leadToPeakDays": -19
+  },
+  {
+   "repo": "panniantong/agent-reach",
+   "serials": [
+    20
+   ],
+   "capturedAt": "2026-09-20T09:20:35.720Z",
+   "createdAt": "2026-02-24T02:10:24Z",
+   "starsNow": 116986,
+   "starsAtCapture": 106180,
+   "group": "established",
+   "shareAfterCapture": 0.09237002718273982,
+   "uniformShare": 0.26407522470437744,
+   "lift": 0.3497867976298976,
+   "halfDate": "2026-04-06",
+   "leadToHalfDays": -167,
+   "peakWeek": "2026-02-24",
+   "leadToPeakDays": -208
+  },
+  {
+   "repo": "blader/humanizer",
+   "serials": [
+    21
+   ],
+   "capturedAt": "2026-09-20T09:20:37.353Z",
+   "createdAt": "2026-01-18T05:30:15Z",
+   "starsNow": 76756,
+   "starsAtCapture": 71925,
+   "group": "established",
+   "shareAfterCapture": 0.06293970503934546,
+   "uniformShare": 0.23364694025730937,
+   "lift": 0.26937953893182415,
+   "halfDate": "2026-04-11",
+   "leadToHalfDays": -162,
+   "peakWeek": "2026-01-18",
+   "leadToPeakDays": -245
+  },
+  {
+   "repo": "greensock/gsap-skills",
+   "serials": [
+    31
+   ],
+   "capturedAt": "2026-09-20T09:48:37.981Z",
+   "createdAt": "2026-03-04T17:22:35Z",
+   "starsNow": 19503,
+   "starsAtCapture": 18389,
+   "group": "established",
+   "shareAfterCapture": 0.0571194175255089,
+   "uniformShare": 0.27231257709617374,
+   "lift": 0.20975681011360633,
+   "halfDate": "2026-05-18",
+   "leadToHalfDays": -125,
+   "peakWeek": "2026-03-18",
+   "leadToPeakDays": -186
+  },
+  {
+   "repo": "lucide-icons/lucide",
+   "serials": [
+    32
+   ],
+   "capturedAt": "2026-09-20T09:59:23.840Z",
+   "createdAt": "2020-06-08T15:36:21Z",
+   "starsNow": 26266,
+   "starsAtCapture": 26226,
+   "group": "established",
+   "shareAfterCapture": 0.001522881291403335,
+   "uniformShare": 0.0315333815680113,
+   "lift": 0.04829425883547503,
+   "halfDate": "2024-07-23",
+   "leadToHalfDays": -789,
+   "peakWeek": "2025-02-03",
+   "leadToPeakDays": -594
+  },
+  {
+   "repo": "ampixa/sanotts",
+   "serials": [
+    36
+   ],
+   "capturedAt": "2026-09-20T10:27:36.607Z",
+   "createdAt": "2026-07-11T15:13:22Z",
+   "starsNow": 867,
+   "starsAtCapture": 830,
+   "group": "new",
+   "shareAfterCapture": 0.04267589388696655,
+   "uniformShare": 0.513390698413198,
+   "lift": 0.0831255689261032,
+   "halfDate": "2026-09-07",
+   "leadToHalfDays": -13,
+   "peakWeek": "2026-09-05",
+   "leadToPeakDays": -15
+  },
+  {
+   "repo": "hojoai/hojo-tts-light",
+   "serials": [
+    37
+   ],
+   "capturedAt": "2026-09-20T10:27:38.876Z",
+   "createdAt": "2026-05-08T07:11:32Z",
+   "starsNow": 619,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (19; 619 stars on GitHub)"
+  },
+  {
+   "repo": "multimodal-art-projection/yue",
+   "serials": [
+    38
+   ],
+   "capturedAt": "2026-09-20T10:27:53.906Z",
+   "createdAt": "2025-01-23T06:21:58Z",
+   "starsNow": 13873,
+   "starsAtCapture": 13695,
+   "group": "established",
+   "shareAfterCapture": 0.01283067829597059,
+   "uniformShare": 0.10987126080552012,
+   "lift": 0.11677920324116235,
+   "halfDate": "2025-02-07",
+   "leadToHalfDays": -590,
+   "peakWeek": "2025-01-30",
+   "leadToPeakDays": -598
+  },
+  {
+   "repo": "higgsfield-ai/skills",
+   "serials": [
+    43
+   ],
+   "capturedAt": "2026-09-20T10:38:54.561Z",
+   "createdAt": "2026-04-09T22:49:04Z",
+   "starsNow": 2138,
+   "starsAtCapture": 1682,
+   "group": "established",
+   "shareAfterCapture": 0.21328344246959777,
+   "uniformShare": 0.31358363479810925,
+   "lift": 0.6801485115985516,
+   "halfDate": "2026-09-04",
+   "leadToHalfDays": -16,
+   "peakWeek": "2026-04-30",
+   "leadToPeakDays": -142
+  },
+  {
+   "repo": "jarrodwatts/jev-trader",
+   "serials": [
+    47
+   ],
+   "capturedAt": "2026-09-20T16:34:00.661Z",
+   "createdAt": "2026-09-16T21:36:20Z",
+   "starsNow": 3166,
+   "starsAtCapture": 2124,
+   "group": "established",
+   "shareAfterCapture": 0.32912192040429566,
+   "uniformShare": 0.9515548101812114,
+   "lift": 0.34587804809858363,
+   "halfDate": "2026-09-18",
+   "leadToHalfDays": -2,
+   "peakWeek": "2026-09-16",
+   "leadToPeakDays": -4
+  },
+  {
+   "repo": "koala73/worldmonitor",
+   "serials": [
+    48
+   ],
+   "capturedAt": "2026-09-20T17:05:02.631Z",
+   "createdAt": "2026-01-08T17:26:06Z",
+   "starsNow": 91460,
+   "starsAtCapture": 90905,
+   "group": "established",
+   "shareAfterCapture": 0.006068226547124426,
+   "uniformShare": 0.2259275255693822,
+   "lift": 0.026859173231908288,
+   "halfDate": "2026-03-03",
+   "leadToHalfDays": -201,
+   "peakWeek": "2026-02-26",
+   "leadToPeakDays": -206
+  },
+  {
+   "repo": "ruvnet/ruview",
+   "serials": [
+    50
+   ],
+   "capturedAt": "2026-09-20T17:08:16.571Z",
+   "createdAt": "2025-06-07T04:32:30Z",
+   "starsNow": 106000,
+   "starsAtCapture": 103246,
+   "group": "established",
+   "shareAfterCapture": 0.0259811320754717,
+   "uniformShare": 0.13656428827272382,
+   "lift": 0.1902483614426814,
+   "halfDate": "2026-03-24",
+   "leadToHalfDays": -181,
+   "peakWeek": "2026-02-28",
+   "leadToPeakDays": -205
+  },
+  {
+   "repo": "pascalorg/editor",
+   "serials": [
+    61
+   ],
+   "capturedAt": "2026-09-20T17:08:45.610Z",
+   "createdAt": "2025-10-16T19:35:06Z",
+   "starsNow": 25976,
+   "starsAtCapture": 25594,
+   "group": "established",
+   "shareAfterCapture": 0.014705882352941176,
+   "uniformShare": 0.1800542475240239,
+   "lift": 0.08167473167207027,
+   "halfDate": "2026-04-02",
+   "leadToHalfDays": -171,
+   "peakWeek": "2026-03-19",
+   "leadToPeakDays": -185
+  },
+  {
+   "repo": "calesthio/openmontage",
+   "serials": [
+    60
+   ],
+   "capturedAt": "2026-09-20T17:09:19.419Z",
+   "createdAt": "2026-03-29T15:23:22Z",
+   "starsNow": 85381,
+   "starsAtCapture": 73743,
+   "group": "established",
+   "shareAfterCapture": 0.1363066724446891,
+   "uniformShare": 0.2982821968201048,
+   "lift": 0.4569722024908386,
+   "halfDate": "2026-06-30",
+   "leadToHalfDays": -82,
+   "peakWeek": "2026-06-21",
+   "leadToPeakDays": -91
+  },
+  {
+   "repo": "anysearch-ai/anysearch-skill",
+   "serials": [
+    59
+   ],
+   "capturedAt": "2026-09-20T17:10:32.226Z",
+   "createdAt": "2026-04-30T02:55:36Z",
+   "starsNow": 6951,
+   "starsAtCapture": 6616,
+   "group": "established",
+   "shareAfterCapture": 0.04819450438785786,
+   "uniformShare": 0.3413499583109356,
+   "lift": 0.14118796037454762,
+   "halfDate": "2026-05-30",
+   "leadToHalfDays": -113,
+   "peakWeek": "2026-05-21",
+   "leadToPeakDays": -123
+  },
+  {
+   "repo": "shadcn-ui/ui",
+   "serials": [
+    51
+   ],
+   "capturedAt": "2026-09-20T17:18:14.287Z",
+   "createdAt": "2023-01-04T12:43:27Z",
+   "starsNow": 129917,
+   "starsAtCapture": 129703,
+   "group": "established",
+   "shareAfterCapture": 0.0016472055235265592,
+   "uniformShare": 0.052051541650021536,
+   "lift": 0.03164566257425879,
+   "halfDate": "2024-06-28",
+   "leadToHalfDays": -814,
+   "peakWeek": "2024-01-03",
+   "leadToPeakDays": -991
+  },
+  {
+   "repo": "usestrix/strix",
+   "serials": [
+    52
+   ],
+   "capturedAt": "2026-09-20T17:18:16.725Z",
+   "createdAt": "2025-08-05T21:28:30Z",
+   "starsNow": 78961,
+   "starsAtCapture": 76962,
+   "group": "established",
+   "shareAfterCapture": 0.02531629538632996,
+   "uniformShare": 0.1533533252771122,
+   "lift": 0.16508475013882457,
+   "halfDate": "2025-11-17",
+   "leadToHalfDays": -307,
+   "peakWeek": "2025-11-04",
+   "leadToPeakDays": -320
+  },
+  {
+   "repo": "openhands/openhands",
+   "serials": [
+    57
+   ],
+   "capturedAt": "2026-09-20T17:20:16.140Z",
+   "createdAt": "2024-03-13T03:33:31Z",
+   "starsNow": 94836,
+   "starsAtCapture": 92055,
+   "group": "established",
+   "shareAfterCapture": 0.02932430722510439,
+   "uniformShare": 0.07471158369842525,
+   "lift": 0.3925001421931106,
+   "halfDate": "2026-03-02",
+   "leadToHalfDays": -203,
+   "peakWeek": "2026-09-09",
+   "leadToPeakDays": -12
+  },
+  {
+   "repo": "davidhdev/react-bits",
+   "serials": [
+    53
+   ],
+   "capturedAt": "2026-09-20T17:20:54.839Z",
+   "createdAt": "2024-08-06T06:54:54Z",
+   "starsNow": 53393,
+   "starsAtCapture": 53202,
+   "group": "established",
+   "shareAfterCapture": 0.0035772479538516283,
+   "uniformShare": 0.08755849030561277,
+   "lift": 0.040855523449132784,
+   "halfDate": "2025-06-11",
+   "leadToHalfDays": -466,
+   "peakWeek": "2025-02-18",
+   "leadToPeakDays": -579
+  },
+  {
+   "repo": "nexu-io/open-design",
+   "serials": [
+    54
+   ],
+   "capturedAt": "2026-09-20T17:22:10.257Z",
+   "createdAt": "2026-04-28T04:25:20Z",
+   "starsNow": 110908,
+   "starsAtCapture": 107245,
+   "group": "established",
+   "shareAfterCapture": 0.03302737403974465,
+   "uniformShare": 0.3383060467575524,
+   "lift": 0.09762572781743324,
+   "halfDate": "2026-05-07",
+   "leadToHalfDays": -136,
+   "peakWeek": "2026-04-28",
+   "leadToPeakDays": -146
+  },
+  {
+   "repo": "andrewyng/aisuite",
+   "serials": [
+    56
+   ],
+   "capturedAt": "2026-09-20T17:25:01.891Z",
+   "createdAt": "2024-06-30T20:07:46Z",
+   "starsNow": 16438,
+   "starsAtCapture": 16437,
+   "group": "established",
+   "shareAfterCapture": 0.000060834651417447376,
+   "uniformShare": 0.08395437161255036,
+   "lift": 0.0007246156483452636,
+   "halfDate": "2024-12-02",
+   "leadToHalfDays": -657,
+   "peakWeek": "2024-11-24",
+   "leadToPeakDays": -665
+  },
+  {
+   "repo": "makio64/animejs-v4-ai-guidelines",
+   "serials": [
+    55
+   ],
+   "capturedAt": "2026-09-20T17:27:15.181Z",
+   "createdAt": "2025-08-30T03:56:16Z",
+   "starsNow": 51,
+   "starsAtCapture": 51,
+   "group": "new",
+   "shareAfterCapture": 0,
+   "uniformShare": 0.16141359586114412,
+   "lift": 0,
+   "halfDate": "2025-09-09",
+   "leadToHalfDays": -376,
+   "peakWeek": "2025-08-30",
+   "leadToPeakDays": -387
+  },
+  {
+   "repo": "sillytavern/sillytavern",
+   "serials": [
+    64
+   ],
+   "capturedAt": "2026-09-21T01:15:54.551Z",
+   "createdAt": "2023-02-09T10:19:24Z",
+   "starsNow": 36359,
+   "starsAtCapture": 36263,
+   "group": "established",
+   "shareAfterCapture": 0.0026403366429219727,
+   "uniformShare": 0.05315430994039704,
+   "lift": 0.04967304901300823,
+   "halfDate": "2025-02-01",
+   "leadToHalfDays": -596,
+   "peakWeek": "2023-11-16",
+   "leadToPeakDays": -1040
+  },
+  {
+   "repo": "oil-oil/oil-motion",
+   "serials": [
+    66
+   ],
+   "capturedAt": "2026-09-21T14:45:21.084Z",
+   "createdAt": "2026-08-07T12:36:33Z",
+   "starsNow": 3203,
+   "starsAtCapture": 2480,
+   "group": "established",
+   "shareAfterCapture": 0.22572588198563848,
+   "uniformShare": 0.619847078989168,
+   "lift": 0.3641638230412361,
+   "halfDate": "2026-09-08",
+   "leadToHalfDays": -13,
+   "peakWeek": "2026-09-04",
+   "leadToPeakDays": -17
+  },
+  {
+   "repo": "nandhakishorm/laya",
+   "serials": [
+    67,
+    73
+   ],
+   "capturedAt": "2026-09-22T09:02:35.867Z",
+   "createdAt": "2026-09-18T04:46:33Z",
+   "starsNow": 36168,
+   "starsAtCapture": 13188,
+   "group": "established",
+   "shareAfterCapture": 0.6353682813536828,
+   "uniformShare": 0.945696940308174,
+   "lift": 0.6718518949068775,
+   "halfDate": "2026-09-22",
+   "leadToHalfDays": 0,
+   "peakWeek": "2026-09-18",
+   "leadToPeakDays": -4
+  },
+  {
+   "repo": "leonxlnx/taste-skill",
+   "serials": [
+    74
+   ],
+   "capturedAt": "2026-09-22T16:49:12.389Z",
+   "createdAt": "2026-02-19T21:44:05Z",
+   "starsNow": 125237,
+   "starsAtCapture": 114864,
+   "group": "established",
+   "shareAfterCapture": 0.08282696008368134,
+   "uniformShare": 0.2521799031161445,
+   "lift": 0.3284439364921731,
+   "halfDate": "2026-05-26",
+   "leadToHalfDays": -119,
+   "peakWeek": "2026-04-16",
+   "leadToPeakDays": -159
+  },
+  {
+   "repo": "denoland/deno",
+   "serials": [
+    81
+   ],
+   "capturedAt": "2026-09-23T15:35:54.873Z",
+   "createdAt": "2018-05-15T01:34:26Z",
+   "starsNow": 109128,
+   "starsAtCapture": 109085,
+   "group": "established",
+   "shareAfterCapture": 0.0003940326955501796,
+   "uniformShare": 0.02287442514072824,
+   "lift": 0.01722590592445529,
+   "halfDate": "2020-09-09",
+   "leadToHalfDays": -2205,
+   "peakWeek": "2020-05-12",
+   "leadToPeakDays": -2326
+  },
+  {
+   "repo": "o1l/codex-deepseek-subagent",
+   "serials": [
+    82
+   ],
+   "capturedAt": "2026-09-23T17:43:40.406Z",
+   "createdAt": null,
+   "starsNow": null,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "repo not found (HTTP 404)"
+  },
+  {
+   "repo": "oil-eu/oil-dsh-oil-creator",
+   "serials": [
+    84
+   ],
+   "capturedAt": "2026-09-24T02:25:45.706Z",
+   "createdAt": null,
+   "starsNow": null,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "repo not found (HTTP 404)"
+  },
+  {
+   "repo": "chuspeeism/dashi-ppt-skill",
+   "serials": [
+    85
+   ],
+   "capturedAt": "2026-09-25T05:17:49.019Z",
+   "createdAt": "2026-06-10T07:46:43Z",
+   "starsNow": 11498,
+   "starsAtCapture": 9351,
+   "group": "established",
+   "shareAfterCapture": 0.1867281266307184,
+   "uniformShare": 0.39541535521020227,
+   "lift": 0.4722328664536914,
+   "halfDate": "2026-09-07",
+   "leadToHalfDays": -18,
+   "peakWeek": "2026-09-02",
+   "leadToPeakDays": -23
+  },
+  {
+   "repo": "hanzzzzz000/iv8",
+   "serials": [
+    88
+   ],
+   "capturedAt": "2026-09-26T03:19:03.576Z",
+   "createdAt": "2026-04-07T05:40:58Z",
+   "starsNow": 755,
+   "starsAtCapture": 661,
+   "group": "new",
+   "shareAfterCapture": 0.12450331125827814,
+   "uniformShare": 0.2864118831931241,
+   "lift": 0.4347002291602791,
+   "halfDate": "2026-06-05",
+   "leadToHalfDays": -112,
+   "peakWeek": "2026-09-01",
+   "leadToPeakDays": -25
+  },
+  {
+   "repo": "voltagent/awesome-design-md",
+   "serials": [
+    87
+   ],
+   "capturedAt": "2026-09-26T03:19:05.134Z",
+   "createdAt": "2026-03-31T16:37:01Z",
+   "starsNow": 132221,
+   "starsAtCapture": 130395,
+   "group": "established",
+   "shareAfterCapture": 0.013810211691032439,
+   "uniformShare": 0.27883670632427016,
+   "lift": 0.04952795445436083,
+   "halfDate": "2026-04-10",
+   "leadToHalfDays": -169,
+   "peakWeek": "2026-03-31",
+   "leadToPeakDays": -178
+  },
+  {
+   "repo": "oil-oil/dsh-oil-creator",
+   "serials": [
+    91
+   ],
+   "capturedAt": "2026-09-26T05:41:07.002Z",
+   "createdAt": "2026-08-19T05:02:00Z",
+   "starsNow": 220,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (5; 220 stars on GitHub)"
+  },
+  {
+   "repo": "anthropics/knowledge-work-plugins",
+   "serials": [
+    94
+   ],
+   "capturedAt": "2026-09-27T06:36:18.146Z",
+   "createdAt": "2026-01-23T20:11:54Z",
+   "starsNow": 37590,
+   "starsAtCapture": 36077,
+   "group": "established",
+   "shareAfterCapture": 0.04025006650704975,
+   "uniformShare": 0.21590995213746522,
+   "lift": 0.18642061706087268,
+   "halfDate": "2026-02-09",
+   "leadToHalfDays": -230,
+   "peakWeek": "2026-01-30",
+   "leadToPeakDays": -239
+  },
+  {
+   "repo": "browser-use/video-use",
+   "serials": [
+    95
+   ],
+   "capturedAt": "2026-09-28T14:35:48.793Z",
+   "createdAt": "2026-04-12T01:34:42Z",
+   "starsNow": 31902,
+   "starsAtCapture": 30643,
+   "group": "established",
+   "shareAfterCapture": 0.039464610369255845,
+   "uniformShare": 0.28180774953278376,
+   "lift": 0.14004089821761548,
+   "halfDate": "2026-05-02",
+   "leadToHalfDays": -149,
+   "peakWeek": "2026-04-19",
+   "leadToPeakDays": -163
+  },
+  {
+   "repo": "joeseesun/opus-video-prompts",
+   "serials": [
+    110,
+    149
+   ],
+   "capturedAt": "2026-09-30T18:14:45.287Z",
+   "createdAt": "2026-09-27T00:16:07Z",
+   "starsNow": 1330,
+   "starsAtCapture": 0,
+   "group": "new",
+   "shareAfterCapture": 1,
+   "uniformShare": 0.9449663098794232,
+   "lift": 1.0582387853886548,
+   "halfDate": "2026-10-29",
+   "leadToHalfDays": 29,
+   "peakWeek": "2026-10-18",
+   "leadToPeakDays": 17
+  },
+  {
+   "repo": "facebook/astryx",
+   "serials": [
+    114
+   ],
+   "capturedAt": "2026-09-30T19:58:30.845Z",
+   "createdAt": "2026-01-09T16:20:32Z",
+   "starsNow": 34762,
+   "starsAtCapture": 33804,
+   "group": "established",
+   "shareAfterCapture": 0.027558828605949024,
+   "uniformShare": 0.195771551648427,
+   "lift": 0.1407703436679098,
+   "halfDate": "2026-07-04",
+   "leadToHalfDays": -88,
+   "peakWeek": "2026-06-26",
+   "leadToPeakDays": -96
+  },
+  {
+   "repo": "usekaneo/kaneo",
+   "serials": [
+    117
+   ],
+   "capturedAt": "2026-10-01T15:32:16.336Z",
+   "createdAt": "2024-12-31T08:25:09Z",
+   "starsNow": 9966,
+   "starsAtCapture": 9879,
+   "group": "established",
+   "shareAfterCapture": 0.008729680915111379,
+   "uniformShare": 0.09033606249959537,
+   "lift": 0.0966356145437541,
+   "halfDate": "2025-08-07",
+   "leadToHalfDays": -420,
+   "peakWeek": "2025-03-25",
+   "leadToPeakDays": -555
+  },
+  {
+   "repo": "tt-a1i/archify",
+   "serials": [
+    118,
+    158
+   ],
+   "capturedAt": "2026-10-02T01:15:34.706Z",
+   "createdAt": "2026-04-15T05:27:37Z",
+   "starsNow": 103009,
+   "starsAtCapture": 92766,
+   "group": "established",
+   "shareAfterCapture": 0.09943791319205118,
+   "uniformShare": 0.2708450860538518,
+   "lift": 0.3671394398947303,
+   "halfDate": "2026-09-07",
+   "leadToHalfDays": -25,
+   "peakWeek": "2026-09-02",
+   "leadToPeakDays": -30
+  },
+  {
+   "repo": "affaan-m/ecc",
+   "serials": [
+    119
+   ],
+   "capturedAt": "2026-10-02T01:15:36.414Z",
+   "createdAt": "2026-01-18T00:51:51Z",
+   "starsNow": 316028,
+   "starsAtCapture": 275985,
+   "group": "established",
+   "shareAfterCapture": 0.12670712721657576,
+   "uniformShare": 0.19706954078687347,
+   "lift": 0.6429564239641012,
+   "halfDate": "2026-09-05",
+   "leadToHalfDays": -26,
+   "peakWeek": "2026-09-06",
+   "leadToPeakDays": -26
+  },
+  {
+   "repo": "oil-oil/oil-ui",
+   "serials": [
+    121
+   ],
+   "capturedAt": "2026-10-03T10:34:58.145Z",
+   "createdAt": "2026-09-30T03:55:35Z",
+   "starsNow": 4249,
+   "starsAtCapture": 267,
+   "group": "new",
+   "shareAfterCapture": 0.9371616851023771,
+   "uniformShare": 0.9495563081215379,
+   "lift": 0.9869469320427342,
+   "halfDate": "2026-10-16",
+   "leadToHalfDays": 14,
+   "peakWeek": "2026-09-30",
+   "leadToPeakDays": -3
+  },
+  {
+   "repo": "morluto/rea",
+   "serials": [
+    122
+   ],
+   "capturedAt": "2026-10-08T04:18:47.255Z",
+   "createdAt": "2026-04-14T00:51:32Z",
+   "starsNow": 488649,
+   "starsAtCapture": 22519,
+   "group": "established",
+   "shareAfterCapture": 0.9539157964101022,
+   "uniformShare": 0.24329255221834573,
+   "lift": 3.920859014023575,
+   "halfDate": "2026-10-15",
+   "leadToHalfDays": 7,
+   "peakWeek": "2026-10-13",
+   "leadToPeakDays": 5
+  },
+  {
+   "repo": "librespark/libretv",
+   "serials": [
+    124
+   ],
+   "capturedAt": "2026-10-12T23:09:39.397Z",
+   "createdAt": "2025-04-06T10:52:08Z",
+   "starsNow": 26883,
+   "starsAtCapture": 26256,
+   "group": "established",
+   "shareAfterCapture": 0.02332328981140498,
+   "uniformShare": 0.08599087232253513,
+   "lift": 0.2712298315096029,
+   "halfDate": "2025-06-29",
+   "leadToHalfDays": -470,
+   "peakWeek": "2025-05-04",
+   "leadToPeakDays": -527
+  },
+  {
+   "repo": "vxcontrol/pentagi",
+   "serials": [
+    125
+   ],
+   "capturedAt": "2026-10-14T23:10:37.519Z",
+   "createdAt": "2025-01-06T22:22:48Z",
+   "starsNow": 35648,
+   "starsAtCapture": 34993,
+   "group": "established",
+   "shareAfterCapture": 0.018374102333931778,
+   "uniformShare": 0.07206012634605258,
+   "lift": 0.25498293252629445,
+   "halfDate": "2026-02-23",
+   "leadToHalfDays": -234,
+   "peakWeek": "2026-02-16",
+   "leadToPeakDays": -240
+  },
+  {
+   "repo": "jazzenchen/agent-hud-open",
+   "serials": [
+    127
+   ],
+   "capturedAt": "2026-10-15T16:41:25.718Z",
+   "createdAt": "2026-10-22T09:27:58Z",
+   "starsNow": 1174,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (19; 1174 stars on GitHub)"
+  },
+  {
+   "repo": "jhaizhou-ops/d2r-mobile",
+   "serials": [
+    126
+   ],
+   "capturedAt": "2026-10-15T16:41:28.073Z",
+   "createdAt": "2026-10-12T08:41:19Z",
+   "starsNow": 5428,
+   "starsAtCapture": 2478,
+   "group": "established",
+   "shareAfterCapture": 0.5434782608695652,
+   "uniformShare": 0.9368332732838462,
+   "lift": 0.5801227137935989,
+   "halfDate": "2026-10-15",
+   "leadToHalfDays": 0,
+   "peakWeek": "2026-10-12",
+   "leadToPeakDays": -3
+  },
+  {
+   "repo": "wheresryan22/anatomy",
+   "serials": [
+    129
+   ],
+   "capturedAt": "2026-10-16T14:55:14.665Z",
+   "createdAt": "2026-10-08T10:12:49Z",
+   "starsNow": 30331,
+   "starsAtCapture": 12793,
+   "group": "established",
+   "shareAfterCapture": 0.5782203026606443,
+   "uniformShare": 0.85546915168326,
+   "lift": 0.675910173409423,
+   "halfDate": "2026-10-18",
+   "leadToHalfDays": 2,
+   "peakWeek": "2026-10-08",
+   "leadToPeakDays": -8
+  },
+  {
+   "repo": "aevans-eng/seo-skill",
+   "serials": [
+    130
+   ],
+   "capturedAt": "2026-10-18T17:20:09.965Z",
+   "createdAt": "2026-03-14T21:09:02Z",
+   "starsNow": 16,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (0; 16 stars on GitHub)"
+  },
+  {
+   "repo": "garrettjsmith/localseoskills",
+   "serials": [
+    131
+   ],
+   "capturedAt": "2026-10-18T17:20:12.010Z",
+   "createdAt": "2026-02-28T19:46:17Z",
+   "starsNow": 157,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (11; 157 stars on GitHub)"
+  },
+  {
+   "repo": "agricidaniel/claude-blog",
+   "serials": [
+    132
+   ],
+   "capturedAt": "2026-10-18T17:20:13.525Z",
+   "createdAt": "2026-02-17T22:40:44Z",
+   "starsNow": 2969,
+   "starsAtCapture": 2847,
+   "group": "established",
+   "shareAfterCapture": 0.04109127652408218,
+   "uniformShare": 0.16048911353839385,
+   "lift": 0.2560377811187293,
+   "halfDate": "2026-04-25",
+   "leadToHalfDays": -176,
+   "peakWeek": "2026-02-24",
+   "leadToPeakDays": -236
+  },
+  {
+   "repo": "zubair-trabzada/geo-seo-claude",
+   "serials": [
+    133
+   ],
+   "capturedAt": "2026-10-18T17:20:15.013Z",
+   "createdAt": "2026-02-18T09:01:07Z",
+   "starsNow": 12108,
+   "starsAtCapture": 12029,
+   "group": "established",
+   "shareAfterCapture": 0.006524611826891311,
+   "uniformShare": 0.16072850051851179,
+   "lift": 0.04059399425641903,
+   "halfDate": "2026-03-28",
+   "leadToHalfDays": -205,
+   "peakWeek": "2026-03-04",
+   "leadToPeakDays": -228
+  },
+  {
+   "repo": "agricidaniel/claude-seo",
+   "serials": [
+    134
+   ],
+   "capturedAt": "2026-10-18T17:20:16.526Z",
+   "createdAt": "2026-02-07T08:17:38Z",
+   "starsNow": 34528,
+   "starsAtCapture": 31130,
+   "group": "established",
+   "shareAfterCapture": 0.09841288229842447,
+   "uniformShare": 0.15481471646004052,
+   "lift": 0.6356817009953054,
+   "halfDate": "2026-04-08",
+   "leadToHalfDays": -193,
+   "peakWeek": "2026-02-14",
+   "leadToPeakDays": -246
+  },
+  {
+   "repo": "larashero3-dotcom/lieflat-less-ai-tone",
+   "serials": [
+    135,
+    140
+   ],
+   "capturedAt": "2026-10-18T18:10:53.178Z",
+   "createdAt": "2026-08-20T09:07:59Z",
+   "starsNow": 9577,
+   "starsAtCapture": 6723,
+   "group": "established",
+   "shareAfterCapture": 0.29800563850892764,
+   "uniformShare": 0.43853402307493144,
+   "lift": 0.6795496422817073,
+   "halfDate": "2026-09-16",
+   "leadToHalfDays": -32,
+   "peakWeek": "2026-09-10",
+   "leadToPeakDays": -38
+  },
+  {
+   "repo": "zju-real/easel",
+   "serials": [
+    136
+   ],
+   "capturedAt": "2026-10-18T18:10:55.469Z",
+   "createdAt": "2026-08-28T02:22:27Z",
+   "starsNow": 5097,
+   "starsAtCapture": 4668,
+   "group": "established",
+   "shareAfterCapture": 0.08416715715126545,
+   "uniformShare": 0.4730598550487776,
+   "lift": 0.1779207350887699,
+   "halfDate": "2026-09-13",
+   "leadToHalfDays": -35,
+   "peakWeek": "2026-09-11",
+   "leadToPeakDays": -38
+  },
+  {
+   "repo": "google-research/harness2",
+   "serials": [
+    137
+   ],
+   "capturedAt": "2026-10-19T22:48:19.195Z",
+   "createdAt": "2026-10-06T21:48:11Z",
+   "starsNow": 26820,
+   "starsAtCapture": 13664,
+   "group": "established",
+   "shareAfterCapture": 0.4905294556301268,
+   "uniformShare": 0.77601337261683,
+   "lift": 0.6321146940754256,
+   "halfDate": "2026-10-19",
+   "leadToHalfDays": 0,
+   "peakWeek": "2026-10-13",
+   "leadToPeakDays": -6
+  },
+  {
+   "repo": "citrolabs/ego-lite",
+   "serials": [
+    138
+   ],
+   "capturedAt": "2026-10-20T04:14:48.575Z",
+   "createdAt": "2026-04-16T12:51:09Z",
+   "starsNow": 26150,
+   "starsAtCapture": 19210,
+   "group": "established",
+   "shareAfterCapture": 0.2653919694072658,
+   "uniformShare": 0.19411663931031026,
+   "lift": 1.3671778491024484,
+   "halfDate": "2026-09-11",
+   "leadToHalfDays": -39,
+   "peakWeek": "2026-09-03",
+   "leadToPeakDays": -47
+  },
+  {
+   "repo": "nanmicoder/mediacrawler",
+   "serials": [
+    139
+   ],
+   "capturedAt": "2026-10-24T03:52:11.455Z",
+   "createdAt": "2023-06-09T12:14:34Z",
+   "starsNow": 72151,
+   "starsAtCapture": 72037,
+   "group": "established",
+   "shareAfterCapture": 0.001580019680946903,
+   "uniformShare": 0.03217028224295613,
+   "lift": 0.04911426231869189,
+   "halfDate": "2024-11-25",
+   "leadToHalfDays": -697,
+   "peakWeek": "2024-03-15",
+   "leadToPeakDays": -953
+  },
+  {
+   "repo": "remotion-dev/remotion",
+   "serials": [
+    142
+   ],
+   "capturedAt": "2026-10-24T12:46:28.359Z",
+   "createdAt": "2020-06-23T19:49:10Z",
+   "starsNow": 77492,
+   "starsAtCapture": 77075,
+   "group": "established",
+   "shareAfterCapture": 0.005381200640066071,
+   "uniformShare": 0.017245750709313223,
+   "lift": 0.31203052454887115,
+   "halfDate": "2024-03-25",
+   "leadToHalfDays": -943,
+   "peakWeek": "2026-01-20",
+   "leadToPeakDays": -277
+  },
+  {
+   "repo": "yangshun2005/openmausbot-cn",
+   "serials": [
+    151
+   ],
+   "capturedAt": "2026-11-04T17:27:22.525Z",
+   "createdAt": "2026-10-13T22:04:20Z",
+   "starsNow": 14,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (0; 14 stars on GitHub)"
+  },
+  {
+   "repo": "memtensor/memt-1.0",
+   "serials": [
+    152
+   ],
+   "capturedAt": "2026-11-04T17:29:15.110Z",
+   "createdAt": "2026-10-19T03:29:30Z",
+   "starsNow": 654,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (12; 654 stars on GitHub)"
+  },
+  {
+   "repo": "heydamir/unslop",
+   "serials": [
+    153
+   ],
+   "capturedAt": "2026-11-04T17:44:24.416Z",
+   "createdAt": "2026-10-29T15:41:21Z",
+   "starsNow": 25832,
+   "starsAtCapture": 9757,
+   "group": "established",
+   "shareAfterCapture": 0.6222901827191081,
+   "uniformShare": 0.8284838622311058,
+   "lift": 0.7511192566180849,
+   "halfDate": "2026-11-09",
+   "leadToHalfDays": 5,
+   "peakWeek": "2026-10-29",
+   "leadToPeakDays": -6
+  },
+  {
+   "repo": "reason-machines/reason-network",
+   "serials": [
+    154,
+    166
+   ],
+   "capturedAt": "2026-11-06T16:13:55.810Z",
+   "createdAt": "2026-10-16T15:34:34Z",
+   "starsNow": 1869,
+   "starsAtCapture": 1829,
+   "group": "established",
+   "shareAfterCapture": 0.021401819154628143,
+   "uniformShare": 0.5663132856318336,
+   "lift": 0.037791483437917606,
+   "halfDate": "2026-10-19",
+   "leadToHalfDays": -18,
+   "peakWeek": "2026-10-16",
+   "leadToPeakDays": -21
+  },
+  {
+   "repo": "wesbos/3d-model-anything",
+   "serials": [
+    155
+   ],
+   "capturedAt": "2026-11-06T16:15:40.451Z",
+   "createdAt": "2026-10-21T19:38:50Z",
+   "starsNow": 3232,
+   "starsAtCapture": 3200,
+   "group": "established",
+   "shareAfterCapture": 0.009900990099009901,
+   "uniformShare": 0.6338739061666904,
+   "lift": 0.015619810190461176,
+   "halfDate": "2026-10-23",
+   "leadToHalfDays": -14,
+   "peakWeek": "2026-10-21",
+   "leadToPeakDays": -16
+  },
+  {
+   "repo": "alchaincyf/huashu-bird-sticker",
+   "serials": [
+    156
+   ],
+   "capturedAt": "2026-11-06T18:17:03.301Z",
+   "createdAt": "2026-10-30T05:19:33Z",
+   "starsNow": 842,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (13; 842 stars on GitHub)"
+  },
+  {
+   "repo": "mshumer/unslop",
+   "serials": [
+    157
+   ],
+   "capturedAt": "2026-11-07T14:18:58.782Z",
+   "createdAt": "2026-03-18T17:17:38Z",
+   "starsNow": 575,
+   "starsAtCapture": 561,
+   "group": "new",
+   "shareAfterCapture": 0.02434782608695652,
+   "uniformShare": 0.10190551504439548,
+   "lift": 0.238925499531103,
+   "halfDate": "2026-03-22",
+   "leadToHalfDays": -230,
+   "peakWeek": "2026-03-18",
+   "leadToPeakDays": -234
+  },
+  {
+   "repo": "louislam/uptime-kuma",
+   "serials": [
+    161
+   ],
+   "capturedAt": "2026-11-19T17:04:57.193Z",
+   "createdAt": "2021-07-03T01:02:42Z",
+   "starsNow": 95180,
+   "starsAtCapture": 95171,
+   "group": "established",
+   "shareAfterCapture": 0.0000945576801849128,
+   "uniformShare": 0.00728366350128919,
+   "lift": 0.012982159344425552,
+   "halfDate": "2023-11-13",
+   "leadToHalfDays": -1103,
+   "peakWeek": "2022-12-10",
+   "leadToPeakDays": -1441
+  },
+  {
+   "repo": "tradermonty/claude-trading-skills",
+   "serials": [
+    163
+   ],
+   "capturedAt": "2026-11-19T17:04:58.804Z",
+   "createdAt": "2025-10-19T16:37:29Z",
+   "starsNow": 9660,
+   "starsAtCapture": 8890,
+   "group": "established",
+   "shareAfterCapture": 0.07971014492753623,
+   "uniformShare": 0.035138499554348446,
+   "lift": 2.268456136103625,
+   "halfDate": "2026-04-21",
+   "leadToHalfDays": -212,
+   "peakWeek": "2026-03-29",
+   "leadToPeakDays": -235
+  },
+  {
+   "repo": "sandai-org/magi-2-preview",
+   "serials": [
+    171
+   ],
+   "capturedAt": "2026-11-25T15:21:29.086Z",
+   "createdAt": "2026-08-04T12:47:38Z",
+   "starsNow": 950,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (3; 950 stars on GitHub)"
+  },
+  {
+   "repo": "unslothai/unsloth",
+   "serials": [
+    168
+   ],
+   "capturedAt": "2026-11-25T15:21:30.495Z",
+   "createdAt": "2023-11-29T16:50:09Z",
+   "starsNow": 80717,
+   "starsAtCapture": 80710,
+   "group": "established",
+   "shareAfterCapture": 0.0000867227473766369,
+   "uniformShare": 0.007718918963095285,
+   "lift": 0.011235089756903096,
+   "halfDate": "2025-02-08",
+   "leadToHalfDays": -655,
+   "peakWeek": "2025-02-05",
+   "leadToPeakDays": -658
+  },
+  {
+   "repo": "benjiyaya/comfyui-reavideobreakdown",
+   "serials": [
+    170
+   ],
+   "capturedAt": "2026-11-25T15:21:31.949Z",
+   "createdAt": "2026-11-22T11:24:02Z",
+   "starsNow": 192,
+   "starsAtCapture": null,
+   "group": "unknown",
+   "shareAfterCapture": null,
+   "uniformShare": null,
+   "lift": null,
+   "halfDate": null,
+   "leadToHalfDays": null,
+   "peakWeek": null,
+   "leadToPeakDays": null,
+   "excluded": "fewer than 20 star events in GH Archive (3; 192 stars on GitHub)"
+  }
+ ]
+}
