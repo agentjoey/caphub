@@ -87,6 +87,28 @@ function hasContentQuery(raw: string): boolean {
 }
 
 /**
+ * False for `url:` anchors too broad to dedupe on: a bare host (unless it is a non-platform
+ * homepage), a URL whose non-tracking query was stripped, or a single-segment path on a
+ * content platform. Non-`url:` anchors are always specific.
+ */
+export function isSpecificAnchor(anchor: string, raw: string, fromHomepage = false): boolean {
+  if (!anchor.startsWith("url:")) return true;
+  const rest = anchor.slice(4);
+  const isYoutubeWatch = rest.startsWith("youtube.com/watch?v=");
+  if (!isYoutubeWatch && hasContentQuery(raw)) return false;
+  if (!rest.includes("/") && !rest.includes("?")) {
+    return fromHomepage && !CONTENT_PLATFORM_HOSTS.includes(rest);
+  }
+  if (!isYoutubeWatch) {
+    const slash = rest.indexOf("/");
+    const host = rest.slice(0, slash);
+    const segCount = rest.slice(slash).split("/").filter(Boolean).length;
+    if (segCount === 1 && CONTENT_PLATFORM_HOSTS.includes(host)) return false;
+  }
+  return true;
+}
+
+/**
  * Anchors for an item's source facts and source URL, deduped and ordered
  * github, then appstore, then url.
  *
@@ -108,19 +130,7 @@ export function anchorsFromFacts(input: AnchorFacts): string[] {
     if (!raw) continue;
     const anchor = normalizeAnchorUrl(raw);
     if (!anchor) continue;
-    if (anchor.startsWith("url:")) {
-      const rest = anchor.slice(4);
-      const isYoutubeWatch = rest.startsWith("youtube.com/watch?v=");
-      if (!isYoutubeWatch && hasContentQuery(raw)) continue;
-      if (!rest.includes("/") && !rest.includes("?")) {
-        if (!fromHomepage || CONTENT_PLATFORM_HOSTS.includes(rest)) continue;
-      } else if (!isYoutubeWatch) {
-        const slash = rest.indexOf("/");
-        const host = rest.slice(0, slash);
-        const segCount = rest.slice(slash).split("/").filter(Boolean).length;
-        if (segCount === 1 && CONTENT_PLATFORM_HOSTS.includes(host)) continue;
-      }
-    }
+    if (!isSpecificAnchor(anchor, raw, fromHomepage)) continue;
     anchors.add(anchor);
   }
   return [...anchors].sort(
