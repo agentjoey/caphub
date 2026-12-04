@@ -195,6 +195,12 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
   }
 
   // R9: a repeat of the member's own capture (captureId is per-member by submitCapture's dedupe).
+  // An active run comes first: mid 不是这个 re-run the capture still resolves to the rejected
+  // entity, which must not be shown again.
+  if (await hasActiveRun(deps.pool, result.captureId)) {
+    await send(deps, update, PILOT_TEXT.stillVerifying);
+    return { kind: "still-verifying", captureId: result.captureId };
+  }
   const item = await restoreDuplicateItem(deps.pool, member.id, result.captureId);
   if (item) {
     const card = (await getMemberItemCard(deps.pool, member.id, item.id))
@@ -202,10 +208,6 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
     const { text, replyMarkup } = formatPilotCard(card);
     await send(deps, update, text, replyMarkup);
     return { kind: "restored", itemId: item.id };
-  }
-  if (await hasActiveRun(deps.pool, result.captureId)) {
-    await send(deps, update, PILOT_TEXT.stillVerifying);
-    return { kind: "still-verifying", captureId: result.captureId };
   }
   if (await overLimit(deps, member)) {
     await send(deps, update, PILOT_TEXT.limited);

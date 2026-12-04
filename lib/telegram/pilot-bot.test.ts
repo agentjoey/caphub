@@ -272,6 +272,7 @@ describe("submission", () => {
     });
 
     it("restores the item and sends its card", async () => {
+      vi.mocked(hasActiveRun).mockResolvedValue(false);
       vi.mocked(restoreDuplicateItem).mockResolvedValue({ ...ITEM, id: "itm_1" });
       vi.mocked(getMemberItemCard).mockResolvedValue({
         itemId: "itm_1", title: "Tool", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null
@@ -289,14 +290,18 @@ describe("submission", () => {
       expect(recordTelegramReceipt).not.toHaveBeenCalled();
     });
 
-    it("says still verifying when nothing to restore and a run is active", async () => {
-      vi.mocked(restoreDuplicateItem).mockResolvedValue(null);
+    it("says still verifying when a run is active, before any restore (e.g. mid 不是这个 re-run)", async () => {
+      // The capture's item still points at the rejected entity during the re-run: never re-show it.
+      vi.mocked(restoreDuplicateItem).mockResolvedValue({ ...ITEM, id: "itm_rejected" });
       vi.mocked(hasActiveRun).mockResolvedValue(true);
       const { deps, calls } = makeDeps();
       expect(await handlePilotUpdate(deps, textMsg("again"))).toEqual({ kind: "still-verifying", captureId: "cap_1" });
       expect(hasActiveRun).toHaveBeenCalledWith(POOL, "cap_1");
+      expect(restoreDuplicateItem).not.toHaveBeenCalled();
+      expect(getMemberItemCard).not.toHaveBeenCalled();
       expect(sentTexts(calls)).toEqual([PILOT_TEXT.stillVerifying]);
       expect(queueAnalysisRun).not.toHaveBeenCalled();
+      expect(countRunsToday).toHaveBeenCalledTimes(1);
     });
 
     it("queues a new run and replies verifying otherwise", async () => {
