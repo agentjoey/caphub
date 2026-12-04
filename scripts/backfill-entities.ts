@@ -8,6 +8,7 @@ type Row = {
   id: string; title: string; type: string; summary: string | null; summary_points: unknown; playbook: unknown;
   prompts: unknown; source_url: string | null; source_facts: { repo_url?: string | null; homepage?: string | null } | null;
   superseded_by: string | null; created_at: Date | string;
+  deleted_at: Date | string | null; verdict: string | null;
 };
 
 export type BackfillPool = Pick<Pool, "connect" | "query">;
@@ -15,14 +16,16 @@ export type BackfillPool = Pick<Pool, "connect" | "query">;
 /**
  * One-off: gives every owner card without an entity (deleted and superseded ones included) a
  * shared entity. Cards sharing an anchor or a superseded_by link share one entity; the newest
- * card (max created_at) provides the content and its embedding. One transaction per group, and
- * only `entity_id IS NULL` cards are read, so reruns are safe.
+ * card with deleted_at IS NULL (preferring verdict = 'keep') provides the content, falling back to
+ * the newest card overall only when every card is deleted. The embedding comes from that card,
+ * else from the newest card in the group that has one. One transaction per group, and only
+ * `entity_id IS NULL` cards are read, so reruns are safe.
  */
 export async function runBackfill(
   pool: BackfillPool, apply: boolean, log: (o: Record<string, unknown>) => void
 ): Promise<{ cards: number; groups: number; applied: number }> {
   const { rows } = await pool.query<Row>(
-    `SELECT id, title, type, summary, summary_points, playbook, prompts, source_url, source_facts, superseded_by, created_at
+    `SELECT id, title, type, summary, summary_points, playbook, prompts, source_url, source_facts, superseded_by, created_at, deleted_at, verdict
      FROM caphub_v2.capabilities WHERE entity_id IS NULL ORDER BY created_at, id`
   );
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -31,13 +34,20 @@ export async function runBackfill(
   log({ mode: apply ? "apply" : "dry-run", cards: rows.length, groups: groups.length });
 
   let applied = 0;
+  let singles = 0;
   for (const ids of groups) {
     const members = ids.map((id) => byId.get(id)!);
-    const newest = members.reduce((a, b) => (new Date(b.created_at) >= new Date(a.created_at) ? b : a));
+    const newestOf = (cards: Row[]) => cards.reduce((a, b) => (new Date(b.created_at) >= new Date(a.created_at) ? b : a));
+    const live = members.filter((m) => m.deleted_at === null);
+    const kept = live.filter((m) => m.verdict === "keep");
+    const newest = newestOf(kept.length > 0 ? kept : live.length > 0 ? live : members);
     const anchors = [...new Set(members.flatMap(anchorsOf))];
     if (!apply) {
-      if (applied < 5) log({ sample: ids, newest: newest.id, title: newest.title, anchors });
-      applied += 1;
+      if (ids.length > 1) {
+        log({ group: ids, titles: members.map((m) => m.title), content: newest.id, anchors });
+      } else {
+        singles += 1;
+      }
       continue;
     }
     const client: PoolClient = await pool.connect();
@@ -68,10 +78,14 @@ export async function runBackfill(
           title: newest.title, type: newest.type, summary: newest.summary, summaryPoints: newest.summary_points,
           playbook: newest.playbook, prompts: newest.prompts, sourceUrl: newest.source_url, sourceFacts: newest.source_facts
         }, anchors, null);
-        // Copy the embedding SQL-side instead of round-tripping a 768-d vector through JS.
+        // Copy the embedding SQL-side instead of round-tripping a 768-d vector through JS: the
+        // content card's own, else the newest card in the group that has one.
         await client.query(
-          "UPDATE caphub_v2.entities SET embedding = (SELECT embedding FROM caphub_v2.capabilities WHERE id = $2) WHERE id = $1",
-          [entityId, newest.id]
+          `UPDATE caphub_v2.entities SET embedding = COALESCE(
+             (SELECT embedding FROM caphub_v2.capabilities WHERE id = $2),
+             (SELECT embedding FROM caphub_v2.capabilities WHERE id = ANY($3) AND embedding IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1)
+           ) WHERE id = $1`,
+          [entityId, newest.id, ids]
         );
       }
       for (const id of ids) await linkCapabilityToEntity(client, id, entityId);
@@ -86,6 +100,7 @@ export async function runBackfill(
       client.release();
     }
   }
+  if (!apply) log({ singleCardGroups: singles });
   log({ done: true, mode: apply ? "apply" : "dry-run", groups: groups.length });
   return { cards: rows.length, groups: groups.length, applied: apply ? applied : 0 };
 }
