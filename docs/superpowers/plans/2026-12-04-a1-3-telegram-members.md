@@ -33,7 +33,7 @@
 - **R6 命令菜单按 chat 区分。** 现在 `setMyCommands` 和 `setChatMenuButton` 都是全局设置，试点用户会看到 owner 的命令和 Mini App 按钮。改为：默认作用域只放试点命令（`/list`、`/search`、`/help`），默认菜单按钮设为 `commands`；owner 的 chat 单独设置 owner 命令（现有 5 个加 `/members`、`/block`、`/unblock`）和 Mini App 菜单按钮。
 - **R7 增加 `/unblock`。** spec 只写了 `/block`。误停用后没有办法在 Telegram 里恢复，所以加 `/unblock`，用法同 `/block`。这是我的决定，代价很小。
 - **R8 `/block` 的参数。** 接受成员 id（`mem_…`）或 Telegram user id，`/members` 的列表里两者都显示。不能停用 owner。
-- **R9 重复投递的处理。** 同一成员再次投同一个东西时，`submitCapture` 返回 `duplicate: true`。此时按这条 capture 上次关联的档案恢复收藏（`saveMemberItem`，method 沿用上次记录），直接回卡，不排 run。没有可恢复的收藏时：有进行中的 run 就回「还在验证中」；没有就按限额规则排一个新的 analysis run（计入限额），回「验证中」。
+- **R9 重复投递的处理。** 同一成员再次投同一个东西时，`submitCapture` 返回 `duplicate: true`。此时先看有没有进行中的 run（比如「不是这个」触发的重跑），有就回「还在验证中」；没有就按这条 capture 当前关联的档案恢复收藏（档案取自该成员这条 capture 的 `verification_events`，没有再用它自己的收藏行；`saveMemberItem`，method 沿用上次记录），直接回卡，不排 run；仍然没有可恢复的收藏，才按限额规则排一个新的 analysis run（计入限额），回「验证中」。（总审查后修订）
 - **R10 「不是这个」遇到原图已清理。** 按钮回调先检查：capture 是图片，且 `retention` 里它的 `object_key` 的 `purged_at` 不为空，就直接提示「原图已过期，请重新发一次截图」，不排 run，不计入限额。另外，推送失败结果时如果 `error_code = 'OBJECT_UNAVAILABLE'`，用同样的提示。
 - **R11 停用的成员。** 不回复任何消息；按钮点击也不调用 `answerCallbackQuery`。已排队的 run 照常完成，结果照常推送。
 
@@ -226,7 +226,7 @@ export const PILOT_TEXT: { intro: string; registered: string; full: string; limi
   5. **停用**：返回 `blocked`，不调用任何 api（R11）。
   6. **投递**（image / url / text）：`countRunsToday >= dailyLimit` → 回 `limited`，返回 `limited`，不下载、不提交。否则图片先 `downloadTelegramImage`；`submitCapture({ ..., memberId })`。
      - 非重复：发 `verifying` 回执，`recordTelegramReceipt`，返回 `submitted`。
-     - 重复（R9）：`restoreDuplicateItem` 有结果 → 发 `formatPilotCard` 卡片，返回 `restored`；没有且 `hasActiveRun` → 回 `stillVerifying`；都没有 → 再查一次限额，`queueAnalysisRun`，发 `verifying` 回执并 `recordTelegramReceipt`，返回 `submitted`。
+     - 重复（R9，总审查后修订顺序）：`hasActiveRun` → 回 `stillVerifying`；否则 `restoreDuplicateItem` 有结果 → 发 `formatPilotCard` 卡片，返回 `restored`；都没有 → 再查一次限额，`queueAnalysisRun`，发 `verifying` 回执并 `recordTelegramReceipt`，返回 `submitted`。
   7. **命令**：`start`、`help` → `help`；`list` → `listMemberItems(10)`；`search` 有参数 → `searchMemberItems(10)`，无参数 → `searchUsage`；其他命令 → `help`。
   8. **按钮**：先 `answerCallbackQuery`。`register`（已注册）→ 回 `registered`。`delete` → `deleteMemberItem`，成功编辑卡片为 `deleted`，否则提示 `notFound`。`reject` → `getMemberItem` 不存在提示 `notFound`；`isCaptureObjectPurged` → 提示 `objectGone`；超限提示 `limited`；否则 `rejectMatch`，把卡片编辑为 `verifying`，并用当前消息 id 调 `recordTelegramReceipt`，返回 `rejected`。
 - 文案（口语、简短；实现者可以微调措辞，但必须包含以下信息）：
