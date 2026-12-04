@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { embeddingText, toVectorLiteral } from "../analysis/embedding";
-import { linkOwnerCards, syncEntityFromOwnerCard } from "../entities/link-owner";
+import { linkOwnerCards, syncEntityFromOwnerCard, type LinkFailureMap } from "../entities/link-owner";
 import { runErrorCode } from "./tick";
 
 const BATCH_SIZE = 20;
@@ -14,6 +14,8 @@ export interface EmbedTickDeps {
   embed: EmbedCall;
   /** Card-to-card similarity threshold for attaching owner cards to entities; omitted = skip linking. */
   docThreshold?: number;
+  /** Process-lifetime backoff record for owner cards whose linking keeps failing. */
+  linkFailures?: LinkFailureMap;
   log?: (o: Record<string, unknown>) => void;
 }
 
@@ -129,10 +131,10 @@ export async function runEmbedTick(deps: EmbedTickDeps, signal: AbortSignal): Pr
  * Attaches already-embedded owner cards to entities (`linkOwnerCards`). Needs no embed provider,
  * so the worker also calls it while the embed tick is backed off. Failures are only logged.
  */
-export async function runEntityLinkTick(deps: Pick<EmbedTickDeps, "pool" | "docThreshold" | "log">): Promise<void> {
+export async function runEntityLinkTick(deps: Pick<EmbedTickDeps, "pool" | "docThreshold" | "linkFailures" | "log">): Promise<void> {
   if (deps.docThreshold === undefined) return;
   try {
-    const linked = await linkOwnerCards(deps.pool, { docThreshold: deps.docThreshold, limit: BATCH_SIZE }, deps.log);
+    const linked = await linkOwnerCards(deps.pool, { docThreshold: deps.docThreshold, limit: BATCH_SIZE, failures: deps.linkFailures }, deps.log);
     if (linked > 0) deps.log?.({ entityLink: "done", linked });
   } catch (error) {
     deps.log?.({ entityLink: "failed", error: error instanceof Error ? error.message : String(error) });

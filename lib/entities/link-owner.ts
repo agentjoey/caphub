@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { OWNER_MEMBER_ID } from "../members/members";
-import { parseStoredPublicCard } from "../analysis/card";
+import { MAX_PROMPTS, parseStoredPublicCard } from "../analysis/card";
 import { anchorsFromFacts } from "./anchors";
 import { attachAnchors, createEntity, linkCapabilityToEntity } from "./entities";
 import { matchAnchors, matchVector, recordVerification, scrubDeep, scrubOwnerRefs } from "./match";
@@ -10,7 +10,7 @@ export type LinkOwnerDb = Pick<Pool, "connect" | "query">;
 type CardRow = {
   id: string; title: string; type: string; summary: string | null; summary_points: unknown; playbook: unknown;
   prompts: unknown; source_url: string | null; source_facts: { repo_url?: string | null; homepage?: string | null } | null;
-  capture_id: string | null; public_card: unknown; embedding_text: string;
+  capture_id: string | null; public_card: unknown; embedding_text: string; updated_at?: Date | string;
 };
 
 const CARD_COLUMNS = `id, title, type, summary, summary_points, playbook, prompts, source_url, source_facts, capture_id, public_card`;
@@ -33,6 +33,16 @@ const scrubbedContent = (c: CardRow) => ({
   card: (() => { const p = scrubbedPublicCard(c); return p === null ? {} : { public_card: p }; })()
 });
 
+/** Per-process failure record: a card that keeps failing is skipped until `retryAt` (ms epoch). */
+export type LinkFailureMap = Map<string, { failures: number; retryAt: number }>;
+
+const LINK_BACKOFF_BASE_MS = 60_000;
+const LINK_BACKOFF_MAX_MS = 6 * 60 * 60_000;
+
+/** 1 minute after the first failure, doubling, capped at 6 hours. */
+export const linkBackoffMs = (failures: number): number =>
+  Math.min(LINK_BACKOFF_BASE_MS * 2 ** Math.max(0, failures - 1), LINK_BACKOFF_MAX_MS);
+
 function parseVector(text: string): number[] {
   return JSON.parse(text) as number[];
 }
@@ -44,15 +54,24 @@ function parseVector(text: string): number[] {
  * Returns the number of cards attached.
  */
 export async function linkOwnerCards(
-  db: LinkOwnerDb, opts: { docThreshold: number; limit: number }, log?: (o: Record<string, unknown>) => void
+  db: LinkOwnerDb,
+  opts: { docThreshold: number; limit: number; failures?: LinkFailureMap; now?: () => number },
+  log?: (o: Record<string, unknown>) => void
 ): Promise<number> {
+  const now = opts.now ?? Date.now;
+  const failures = opts.failures;
+  const backedOff: string[] = [];
+  for (const [id, f] of failures ?? []) {
+    if (f.retryAt > now()) backedOff.push(id);
+  }
   const { rows } = await db.query<CardRow>(
     `SELECT ${CARD_COLUMNS}, embedding::text AS embedding_text
        FROM caphub_v2.capabilities
       WHERE entity_id IS NULL AND embedding IS NOT NULL AND deleted_at IS NULL
+        AND NOT (id = ANY($2::text[]))
       ORDER BY created_at, id
       LIMIT $1`,
-    [opts.limit]
+    [opts.limit, backedOff]
   );
   let linked = 0;
   for (const card of rows) {
@@ -79,15 +98,27 @@ export async function linkOwnerCards(
         await recordVerification(client, { memberId: OWNER_MEMBER_ID, entityId, captureId: card.capture_id });
       }
       await client.query("COMMIT");
+      failures?.delete(card.id);
       linked += 1;
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
+      if (failures) {
+        const count = (failures.get(card.id)?.failures ?? 0) + 1;
+        failures.set(card.id, { failures: count, retryAt: now() + linkBackoffMs(count) });
+      }
       log?.({ linkOwner: "failed", capability: card.id, error: error instanceof Error ? error.message : String(error) });
     } finally {
       client.release();
     }
   }
   return linked;
+}
+
+/** Card prompts first, then entity prompts the card lacks (by text); capped at MAX_PROMPTS. */
+function mergePrompts(cardPrompts: unknown, entityPrompts: unknown): unknown {
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  if (!Array.isArray(cardPrompts) && !Array.isArray(entityPrompts)) return cardPrompts;
+  return [...new Set([...strings(cardPrompts), ...strings(entityPrompts)])].slice(0, MAX_PROMPTS);
 }
 
 /**
@@ -98,7 +129,7 @@ export async function syncEntityFromOwnerCard(
   db: Pick<Pool, "query">, entityId: string, cardId: string
 ): Promise<boolean> {
   const { rows } = await db.query<CardRow>(
-    `SELECT ${CARD_COLUMNS}, ''::text AS embedding_text
+    `SELECT ${CARD_COLUMNS}, updated_at, ''::text AS embedding_text
        FROM caphub_v2.capabilities
       WHERE entity_id = $1 AND deleted_at IS NULL AND verdict = 'keep'
       ORDER BY created_at DESC, id DESC
@@ -107,21 +138,27 @@ export async function syncEntityFromOwnerCard(
   );
   const newest = rows[0];
   if (!newest || newest.id !== cardId) return false;
+  const { rows: entityRows } = await db.query<{ prompts: unknown }>(
+    "SELECT prompts FROM caphub_v2.entities WHERE id = $1", [entityId]
+  );
   const c = scrubbedContent(newest);
   const publicCard = scrubbedPublicCard(newest);
   await db.query(
     `UPDATE caphub_v2.entities
         SET title = $2, type = $3, summary = $4, summary_points = $5::jsonb, playbook = $6::jsonb,
-            prompts = $7::jsonb, source_url = $8, source_facts = $9::jsonb,
+            prompts = $7::jsonb, source_url = $8,
+            source_facts = CASE WHEN facts_refreshed_at IS NOT NULL AND facts_refreshed_at > $12::timestamptz
+                                THEN source_facts ELSE $9::jsonb END,
             embedding = (SELECT embedding FROM caphub_v2.capabilities WHERE id = $10),
             card = CASE WHEN $11::jsonb IS NULL THEN card ELSE jsonb_set(card, '{public_card}', $11::jsonb) END,
             updated_at = now()
       WHERE id = $1`,
     [
       entityId, c.title, c.type, c.summary,
-      JSON.stringify(c.summaryPoints ?? null), JSON.stringify(c.playbook ?? null), JSON.stringify(c.prompts ?? null),
+      JSON.stringify(c.summaryPoints ?? null), JSON.stringify(c.playbook ?? null), JSON.stringify(mergePrompts(c.prompts, entityRows[0]?.prompts) ?? null),
       c.sourceUrl, JSON.stringify(c.sourceFacts ?? null), cardId,
-      publicCard === null ? null : JSON.stringify(publicCard)
+      publicCard === null ? null : JSON.stringify(publicCard),
+      newest.updated_at
     ]
   );
   return true;

@@ -20,13 +20,13 @@ const json = (v: unknown) => (v === null || v === undefined ? null : jsonStringi
 
 /**
  * SQL condition: the entity whose id is `idExpr` is live, i.e. it has a live owner card with
- * verdict 'keep' or a live member item. Discarded / pending / deleted owner cards and deleted
+ * verdict 'keep' or 'pending' or a live member item. Discarded / deleted owner cards and deleted
  * member items do not count, so such an entity is never matched and its anchors can be taken over.
  */
 export function liveEntitySql(idExpr: string): string {
   return `(
   EXISTS (SELECT 1 FROM caphub_v2.capabilities lc
-           WHERE lc.entity_id = ${idExpr} AND lc.deleted_at IS NULL AND lc.verdict = 'keep')
+           WHERE lc.entity_id = ${idExpr} AND lc.deleted_at IS NULL AND lc.verdict IN ('keep', 'pending'))
   OR EXISTS (SELECT 1 FROM caphub_v2.member_items lm WHERE lm.entity_id = ${idExpr} AND lm.deleted_at IS NULL)
 )`;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { liveEntitySql } from "./entities";
-import { linkOwnerCards, syncEntityFromOwnerCard } from "./link-owner";
+import { linkBackoffMs, linkOwnerCards, syncEntityFromOwnerCard, type LinkFailureMap } from "./link-owner";
 
 const vec = `[${Array(768).fill(0.1).join(",")}]`;
 const card = (over: Record<string, unknown> = {}) => ({
@@ -107,6 +107,45 @@ describe("linkOwnerCards", () => {
   });
 });
 
+describe("linkOwnerCards backoff", () => {
+  const failingDb = () => {
+    const f = fakeDb([card()]);
+    const orig = (f.db as { connect: () => Promise<{ query: (t: string, v?: unknown[]) => Promise<unknown> }> }).connect;
+    let fail = true;
+    (f.db as { connect: unknown }).connect = async () => {
+      const c = await orig();
+      return { ...c, query: async (t: string, v?: unknown[]) => { if (fail && t.includes("INSERT INTO caphub_v2.entities")) throw new Error("boom"); return c.query(t, v); } };
+    };
+    return { ...f, heal: () => { fail = false; } };
+  };
+
+  it("backoff doubles from 1 minute and caps at 6 hours", () => {
+    expect([1, 2, 3].map(linkBackoffMs)).toEqual([60_000, 120_000, 240_000]);
+    expect(linkBackoffMs(30)).toBe(6 * 60 * 60_000);
+  });
+
+  it("records a failure, excludes the card from selection during backoff, retries after, clears on success", async () => {
+    const { db, calls, heal } = failingDb();
+    const failures: LinkFailureMap = new Map();
+    let t = 1_000;
+    const opts = { docThreshold: 0.96, limit: 20, failures, now: () => t };
+    await linkOwnerCards(db, opts);
+    expect(calls[0].values).toEqual([20, []]);
+    expect(failures.get("cab_1")).toEqual({ failures: 1, retryAt: 1_000 + 60_000 });
+
+    t = 30_000;
+    await linkOwnerCards(db, opts);
+    const second = calls.filter((c) => c.text.includes("embedding::text AS embedding_text"))[1];
+    expect(second.text).toContain("NOT (id = ANY($2::text[]))");
+    expect(second.values).toEqual([20, ["cab_1"]]);
+
+    t = 70_000;
+    heal();
+    expect(await linkOwnerCards(db, opts)).toBe(1);
+    expect(failures.has("cab_1")).toBe(false);
+  });
+});
+
 describe("syncEntityFromOwnerCard", () => {
   it("rewrites scrubbed fields when the card is the newest live keep card", async () => {
     const calls: Array<{ text: string; values: unknown[] }> = [];
@@ -144,3 +183,31 @@ describe("syncEntityFromOwnerCard", () => {
   });
 });
 
+describe("syncEntityFromOwnerCard preserves refreshed facts and prompts", () => {
+  const run = async (cardOver: Record<string, unknown>, entityPrompts: unknown) => {
+    const calls: Array<{ text: string; values: unknown[] }> = [];
+    const db = { query: async (text: string, values: unknown[] = []) => {
+      calls.push({ text, values });
+      if (text.includes("FROM caphub_v2.capabilities")) return { rows: [card({ updated_at: new Date("2026-01-01T00:00:00Z"), ...cardOver })] };
+      if (text.includes("SELECT prompts FROM caphub_v2.entities")) return { rows: [{ prompts: entityPrompts }] };
+      return { rows: [] };
+    } } as never;
+    await syncEntityFromOwnerCard(db, "ent_1", "cab_1");
+    return calls.find((c) => c.text.includes("UPDATE caphub_v2.entities"))!;
+  };
+
+  it("keeps entity source_facts when facts_refreshed_at is later than the card's updated_at", async () => {
+    const upd = await run({}, null);
+    expect(upd.text).toContain("CASE WHEN facts_refreshed_at IS NOT NULL AND facts_refreshed_at > $12::timestamptz");
+    expect(upd.text).toContain("THEN source_facts ELSE $9::jsonb END");
+    expect(upd.values[11]).toEqual(new Date("2026-01-01T00:00:00Z"));
+  });
+
+  it("merges prompts: card first, entity extras appended, deduped, capped", async () => {
+    const upd = await run({ prompts: ["a", "b"] }, ["b", "c"]);
+    expect(upd.values[6]).toBe(JSON.stringify(["a", "b", "c"]));
+    const many = Array.from({ length: 25 }, (_, i) => `e${i}`);
+    const capped = await run({ prompts: ["a"] }, many);
+    expect(JSON.parse(capped.values[6] as string)).toHaveLength(20);
+  });
+});

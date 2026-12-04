@@ -232,6 +232,15 @@ describe("runEntityLinkTick", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("passes the shared failure map through to linking", async () => {
+    const { pool, calls } = fakePool([{ id: "cab_1", embedding_text: "[0.1]" }]);
+    (pool as unknown as { connect: unknown }).connect = async () => ({ query: async () => { throw new Error("boom"); }, release: () => undefined });
+    const linkFailures = new Map();
+    await runEntityLinkTick({ pool, docThreshold: 0.96, linkFailures, log: () => undefined });
+    expect(linkFailures.get("cab_1")).toMatchObject({ failures: 1 });
+    expect(calls[0].values[1]).toEqual([]);
+  });
+
   it("links with the threshold and only logs failures", async () => {
     const rows = [{ id: "cab_1", title: "T", type: "tool", summary: null, summary_points: [], playbook: null, prompts: null, source_url: null, source_facts: null, capture_id: null, embedding_text: "[0.1]" }];
     const { pool, calls } = fakePool(rows);

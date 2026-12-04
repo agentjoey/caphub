@@ -23,6 +23,7 @@ import { runNotifyTick, type NotifyTickDeps } from "../lib/telegram/notify";
 import type { SearchDeps } from "../lib/telegram/search";
 import { EmbedBackoff } from "../lib/worker/embed-backoff";
 import { runEmbedTick, runEntityLinkTick } from "../lib/worker/embeddings";
+import type { LinkFailureMap } from "../lib/entities/link-owner";
 import { buildWorkerPipelines, runAnalysisLease, selectPipelineDeps } from "../lib/worker/pipelines";
 import { runReviewTick } from "../lib/worker/reviews";
 import { runTick } from "../lib/worker/tick";
@@ -194,6 +195,7 @@ async function main() {
     if (!deepDeps) log({ deepAnalysis: "disabled", reason: "TAVILY_API_KEY not configured" });
     if (!enrichDeps) log({ enrichment: "disabled", reason: "TAVILY_API_KEY not configured" });
     const embedBackoff = new EmbedBackoff();
+    const linkFailures: LinkFailureMap = new Map();
     // RunQueue's claim/heartbeat take a `kind` to scope themselves to one run kind's rows and
     // lease duration (analysis: 2 min, deep: 6 min -- see lib/queue/runs.ts); runTick's TickDeps
     // just wants `claim`/`heartbeat`/`finish` with `Lease`'s existing shape, so these two thin
@@ -365,10 +367,10 @@ async function main() {
                 log({ embedTick: "skipped-backoff" });
                 embedRetryPending = true;
                 // Linking owner cards to entities needs no embed provider: keep it going.
-                await runEntityLinkTick({ pool, docThreshold: config.entityMatchDocThreshold, log });
+                await runEntityLinkTick({ pool, docThreshold: config.entityMatchDocThreshold, linkFailures, log });
               } else {
                 try {
-                  const embedState = await runEmbedTick({ pool, embed: embedCall, docThreshold: config.entityMatchDocThreshold, log }, controller.signal);
+                  const embedState = await runEmbedTick({ pool, embed: embedCall, docThreshold: config.entityMatchDocThreshold, linkFailures, log }, controller.signal);
                   if (embedState !== "idle") log({ embedTick: embedState });
                   if (embedState === "embedded") busy = true;
                   embedRetryPending = embedState === "error";
