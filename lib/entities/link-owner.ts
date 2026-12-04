@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { OWNER_MEMBER_ID } from "../members/members";
+import { parseStoredPublicCard } from "../analysis/card";
 import { anchorsFromFacts } from "./anchors";
 import { attachAnchors, createEntity, linkCapabilityToEntity } from "./entities";
 import { matchAnchors, matchVector, recordVerification, scrubDeep, scrubOwnerRefs } from "./match";
@@ -9,12 +10,17 @@ export type LinkOwnerDb = Pick<Pool, "connect" | "query">;
 type CardRow = {
   id: string; title: string; type: string; summary: string | null; summary_points: unknown; playbook: unknown;
   prompts: unknown; source_url: string | null; source_facts: { repo_url?: string | null; homepage?: string | null } | null;
-  capture_id: string | null; embedding_text: string;
+  capture_id: string | null; public_card: unknown; embedding_text: string;
 };
 
-const CARD_COLUMNS = `id, title, type, summary, summary_points, playbook, prompts, source_url, source_facts, capture_id`;
+const CARD_COLUMNS = `id, title, type, summary, summary_points, playbook, prompts, source_url, source_facts, capture_id, public_card`;
 
 // Model-written fields are scrubbed of owner serials; verbatim prompts are kept as submitted.
+const scrubbedPublicCard = (c: CardRow) => {
+  const parsed = parseStoredPublicCard(c.public_card);
+  return parsed === null ? null : scrubDeep(parsed);
+};
+
 const scrubbedContent = (c: CardRow) => ({
   title: scrubOwnerRefs(c.title),
   type: c.type,
@@ -23,7 +29,8 @@ const scrubbedContent = (c: CardRow) => ({
   playbook: scrubDeep(c.playbook),
   prompts: c.prompts,
   sourceUrl: c.source_url,
-  sourceFacts: scrubDeep(c.source_facts)
+  sourceFacts: scrubDeep(c.source_facts),
+  card: (() => { const p = scrubbedPublicCard(c); return p === null ? {} : { public_card: p }; })()
 });
 
 function parseVector(text: string): number[] {
@@ -101,16 +108,20 @@ export async function syncEntityFromOwnerCard(
   const newest = rows[0];
   if (!newest || newest.id !== cardId) return false;
   const c = scrubbedContent(newest);
+  const publicCard = scrubbedPublicCard(newest);
   await db.query(
     `UPDATE caphub_v2.entities
         SET title = $2, type = $3, summary = $4, summary_points = $5::jsonb, playbook = $6::jsonb,
             prompts = $7::jsonb, source_url = $8, source_facts = $9::jsonb,
-            embedding = (SELECT embedding FROM caphub_v2.capabilities WHERE id = $10), updated_at = now()
+            embedding = (SELECT embedding FROM caphub_v2.capabilities WHERE id = $10),
+            card = CASE WHEN $11::jsonb IS NULL THEN card ELSE jsonb_set(card, '{public_card}', $11::jsonb) END,
+            updated_at = now()
       WHERE id = $1`,
     [
       entityId, c.title, c.type, c.summary,
       JSON.stringify(c.summaryPoints ?? null), JSON.stringify(c.playbook ?? null), JSON.stringify(c.prompts ?? null),
-      c.sourceUrl, JSON.stringify(c.sourceFacts ?? null), cardId
+      c.sourceUrl, JSON.stringify(c.sourceFacts ?? null), cardId,
+      publicCard === null ? null : JSON.stringify(publicCard)
     ]
   );
   return true;

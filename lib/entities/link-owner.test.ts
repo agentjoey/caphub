@@ -7,7 +7,7 @@ const card = (over: Record<string, unknown> = {}) => ({
   id: "cab_1", title: "工具 A（SKL-0157）", type: "skill", summary: "与 SKL-0012 重叠",
   summary_points: [{ label: "x", text: "参见 TOL-0001 了解" }], playbook: null, prompts: ["用 SKL-0003 做"],
   source_url: "https://github.com/o/r", source_facts: { repo_url: "https://github.com/o/r" },
-  capture_id: "cap_1", embedding_text: vec, ...over
+  capture_id: "cap_1", public_card: null, embedding_text: vec, ...over
 });
 
 function fakeDb(cards: unknown[], opts: { anchorHit?: string; vectorHit?: { id: string; score: number } } = {}) {
@@ -70,6 +70,26 @@ describe("linkOwnerCards", () => {
     expect(v.values[2]).toBe("cap_1");
   });
 
+  it("creates the entity with the scrubbed public card, or an empty card when none", async () => {
+    const stored = {
+      hook: "类似 SKL-0012 的工具", does: [{ trigger: "a", result: "b" }, { trigger: "c", result: "d" }, { trigger: "e", result: "f" }],
+      verified: ["v"], good_for: ["g"], not_for: ["n"], setup: "config", cautions: [],
+      usage: [{ kind: "install", text: "npm i x", basis: "source" }], ai_related: true
+    };
+    const withCard = fakeDb([card({ public_card: stored })]);
+    await linkOwnerCards(withCard.db, { docThreshold: 0.96, limit: 20 });
+    const got = JSON.parse(inserted(withCard.calls)!.values[3] as string);
+    expect(got.public_card.hook).toBe("类似 的工具");
+    expect(got.public_card.ai_related).toBe(true);
+    expect(JSON.stringify(got)).not.toMatch(/[A-Z]{3}-\d{4}/);
+
+    for (const bad of [null, { hook: 1 }]) {
+      const none = fakeDb([card({ public_card: bad })]);
+      await linkOwnerCards(none.db, { docThreshold: 0.96, limit: 20 });
+      expect(inserted(none.calls)!.values[3]).toBe("{}");
+    }
+  });
+
   it("rolls back, releases and continues when a card fails", async () => {
     const { db, calls, released } = fakeDb([card(), card({ id: "cab_2" })]);
     let n = 0;
@@ -96,6 +116,24 @@ describe("syncEntityFromOwnerCard", () => {
     expect(upd.values[1]).toBe("工具 A");
     expect(JSON.stringify(upd.values.filter((_, i) => i !== 6))).not.toMatch(/[A-Z]{3}-\d{4}/);
     expect(upd.values[6]).toBe(JSON.stringify(["用 SKL-0003 做"]));
+  });
+
+  it("passes the scrubbed public card to the card merge, or NULL when the owner card has none", async () => {
+    const run = async (public_card: unknown) => {
+      const calls: Array<{ text: string; values: unknown[] }> = [];
+      const db = { query: async (text: string, values: unknown[] = []) => { calls.push({ text, values }); return { rows: text.startsWith("SELECT") ? [card({ public_card })] : [] }; } } as never;
+      await syncEntityFromOwnerCard(db, "ent_1", "cab_1");
+      return calls.find((c) => c.text.includes("UPDATE caphub_v2.entities"))!;
+    };
+    const stored = {
+      hook: "见 SKL-0012", does: [{ trigger: "a", result: "b" }, { trigger: "c", result: "d" }, { trigger: "e", result: "f" }],
+      verified: ["v"], good_for: ["g"], not_for: ["n"], setup: "config", cautions: [],
+      usage: [{ kind: "install", text: "npm i x", basis: "source" }], ai_related: false
+    };
+    const withCard = await run(stored);
+    expect(withCard.text).toContain("jsonb_set(card, '{public_card}'");
+    expect(JSON.parse(withCard.values[10] as string)).toMatchObject({ hook: "见", ai_related: false });
+    expect((await run(null)).values[10]).toBeNull();
   });
 
   it("does nothing when another card is the newest keep card", async () => {
