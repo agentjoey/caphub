@@ -18,6 +18,8 @@ function config(tavilyApiKey?: string): Config {
     verdictAutoThreshold: 0.8,
     entityMatchDocThreshold: 0.96,
     entityMatchQueryThreshold: null,
+    pilotMaxMembers: 50,
+    pilotDailyLimit: 20,
     analysisEnabled: true,
     retentionEnabled: true,
     geminiVideoModel: "gemini-3.8-flash"
@@ -90,22 +92,22 @@ describe("runAnalysisLease", () => {
 
   it("runs the owner's captures through runPipeline unchanged", async () => {
     const { d, queries, runners } = depsFor("mem_owner");
-    await expect(runAnalysisLease(d, lease, signal, 0.8, runners)).resolves.toEqual({ capabilityId: "cab_1", verdict: "keep" });
+    await expect(runAnalysisLease(d, lease, signal, { query: 0.8, doc: 0.96 }, runners)).resolves.toEqual({ capabilityId: "cab_1", verdict: "keep" });
     expect(queries[0].values).toEqual(["cap_1"]);
     expect(runners.owner).toHaveBeenCalledWith(d, lease, signal);
     expect(runners.pilot).not.toHaveBeenCalled();
   });
 
-  it("runs a pilot member's captures through runPilotPipeline with the query threshold", async () => {
+  it("runs a pilot member's captures through runPilotPipeline with the query and doc thresholds", async () => {
     const { d, runners } = depsFor("mem_pilot");
-    await runAnalysisLease(d, lease, signal, null, runners);
+    await runAnalysisLease(d, lease, signal, { query: null, doc: 0.96 }, runners);
     expect(runners.owner).not.toHaveBeenCalled();
-    expect(runners.pilot).toHaveBeenCalledWith({ ...d, queryThreshold: null }, lease, signal);
+    expect(runners.pilot).toHaveBeenCalledWith({ ...d, queryThreshold: null, docThreshold: 0.96 }, lease, signal);
   });
 
   it("fails with CAPTURE_NOT_FOUND when the capture is gone", async () => {
     const { d, runners } = depsFor(null);
-    await expect(runAnalysisLease(d, lease, signal, null, runners)).rejects.toMatchObject({ code: "CAPTURE_NOT_FOUND" });
+    await expect(runAnalysisLease(d, lease, signal, { query: null, doc: 0.96 }, runners)).rejects.toMatchObject({ code: "CAPTURE_NOT_FOUND" });
     expect(runners.owner).not.toHaveBeenCalled();
     expect(runners.pilot).not.toHaveBeenCalled();
   });

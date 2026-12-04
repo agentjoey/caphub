@@ -7,7 +7,7 @@ export const CAPTURE_TEXT_MAX_LEN = 4000;
 /** Telegram's hard limit on `callback_data` byte length. */
 export const CALLBACK_DATA_MAX_BYTES = 64;
 
-const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+export const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 export interface ChatRef {
   id: number;
@@ -81,8 +81,8 @@ export type ClassifiedUpdate =
       messageId: number;
     };
 
-const URL_PATTERN = /^https?:\/\/\S+$/i;
-const COMMAND_PATTERN = /^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:[ \t]+([\s\S]*))?$/;
+export const URL_PATTERN = /^https?:\/\/\S+$/i;
+export const COMMAND_PATTERN = /^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:[ \t]+([\s\S]*))?$/;
 
 // --- Runtime safety helpers -------------------------------------------------
 // classifyUpdate runs on raw, untrusted JSON straight off the wire (the worker's poll
@@ -90,7 +90,7 @@ const COMMAND_PATTERN = /^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:[ \t]+([\s\S]*)
 // it at runtime, so every access below is guarded defensively — this function must
 // never throw, no matter how malformed the input is.
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
@@ -113,13 +113,13 @@ function readString(value: unknown, key: string): string | undefined {
 }
 
 /** Splits on codepoints (not UTF-16 code units) so a cut never lands mid-surrogate-pair. */
-function truncate(text: string, maxLen: number): { text: string; truncated: boolean } {
+export function truncate(text: string, maxLen: number): { text: string; truncated: boolean } {
   const codepoints = Array.from(text);
   if (codepoints.length <= maxLen) return { text, truncated: false };
   return { text: codepoints.slice(0, maxLen).join(""), truncated: true };
 }
 
-function largestPhoto(photos: unknown): PhotoSize | undefined {
+export function largestPhoto(photos: unknown): PhotoSize | undefined {
   if (!Array.isArray(photos)) return undefined;
   let best: PhotoSize | undefined;
   for (const candidate of photos) {

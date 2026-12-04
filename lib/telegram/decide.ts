@@ -5,7 +5,8 @@ import type { Pipeline } from "../config";
 import { getDict } from "../i18n";
 import { decide, requestDeepAnalysis, requestRerun } from "../library/actions";
 import type { InlineKeyboardMarkup, TelegramApi } from "./api";
-import { buildFormatInput, isMessageNotModified, loadCandidateById, type Candidate } from "./notify";
+import { buildFormatInput, loadCandidateById, type Candidate } from "./notify";
+import { isMessageNotModified } from "./notify-errors";
 import { formatResult } from "./format";
 import type { ClassifiedUpdate, DecisionAction } from "./router";
 

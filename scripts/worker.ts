@@ -14,6 +14,7 @@ import type { Lease, RunKind, RunOutcome } from "../lib/queue/runs";
 import { RunQueue } from "../lib/queue/runs";
 import { createObjectStore, type ObjectStore } from "../lib/storage/s3";
 import { createTelegramApi, type TelegramApi } from "../lib/telegram/api";
+import type { PilotBotDeps } from "../lib/telegram/pilot-bot";
 import type { CaptureDeps } from "../lib/telegram/capture";
 import { syncCommands } from "../lib/telegram/commands";
 import { editCardAfterEnrich, type HandleCallbackDeps } from "../lib/telegram/decide";
@@ -48,7 +49,10 @@ function buildTelegramWiring(config: WorkerConfig, pool: Pool, objects: ObjectSt
   const capture: CaptureDeps = { api, pool, objects, pipeline: config.pipeline };
   const search: SearchDeps = { pool, api, config };
   const callback: HandleCallbackDeps = { pool, api, ownerChatId, pipeline: config.pipeline, log };
-  const loopDeps: TelegramLoopDeps = { pool, api, ownerChatId, capture, search, callback, log, offsetCache: { loaded: false, value: undefined } };
+  const pilot: PilotBotDeps = {
+    pool, api, objects, pipeline: config.pipeline, maxMembers: config.pilotMaxMembers, dailyLimit: config.pilotDailyLimit, log
+  };
+  const loopDeps: TelegramLoopDeps = { pool, api, ownerChatId, capture, search, callback, pilot, log, offsetCache: { loaded: false, value: undefined } };
   const notifyDeps: NotifyTickDeps = { pool, api, ownerChatId, log };
   return { api, loopDeps, notifyDeps };
 }
@@ -234,7 +238,7 @@ async function main() {
         } catch (e) {
           log({ telegram: "getMe-failed", error: e instanceof Error ? e.message : String(e) });
         }
-        await syncCommands(wiring.api); // never throws — logs its own failure
+        await syncCommands(wiring.api, Number(config.telegram.ownerChatId)); // never throws — logs its own failure
         telegramLoop = runTelegramLoop(wiring, notifyDemand, log, controller.signal);
       } else {
         log({ telegram: "poll-loop-not-started-for-mode", mode });
@@ -295,7 +299,7 @@ async function main() {
             run: (lease, signal) => {
               const deps = selectPipelineDeps(pipelines, lease.pipeline);
               if (!deps) throw Object.assign(new Error(`no pipeline deps available for '${lease.pipeline}'`), { code: "PIPELINE_UNAVAILABLE" });
-              return runAnalysisLease(deps, lease, signal, config.entityMatchQueryThreshold);
+              return runAnalysisLease(deps, lease, signal, { query: config.entityMatchQueryThreshold, doc: config.entityMatchDocThreshold });
             },
             clock: () => new Date(),
             ownerToken: randomUUID,

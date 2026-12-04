@@ -42,6 +42,13 @@ export async function findMemberByTelegramId(pool: Pool, telegramUserId: string)
   return rows[0] ? toMember(rows[0]) : null;
 }
 
+export async function findMemberById(pool: Pool, id: string): Promise<Member | null> {
+  const { rows } = await pool.query<MemberRow>(
+    `SELECT ${COLUMNS} FROM caphub_v2.members WHERE id = $1`, [id]
+  );
+  return rows[0] ? toMember(rows[0]) : null;
+}
+
 export async function registerPilot(
   pool: Pool,
   input: { telegramUserId: string; displayName: string | null; maxMembers: number }

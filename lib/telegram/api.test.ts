@@ -122,6 +122,34 @@ describe("createTelegramApi", () => {
     expect(body).toEqual({ menu_button: menuButton });
   });
 
+  it("setMyCommands includes scope only when given", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchFn = (async (_u: string, i: RequestInit) => {
+      bodies.push(JSON.parse(i.body as string));
+      return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const api = createTelegramApi({ token: TOKEN, fetch: fetchFn });
+    const commands = [{ command: "start", description: "Start" }];
+    await api.setMyCommands({ commands, scope: { type: "chat", chat_id: 42 } });
+    await api.setMyCommands({ commands });
+    expect(bodies[0]).toEqual({ commands, scope: { type: "chat", chat_id: 42 } });
+    expect(bodies[1]).toEqual({ commands });
+    expect("scope" in bodies[1]!).toBe(false);
+  });
+
+  it("setChatMenuButton supports the commands type and an optional chat_id", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchFn = (async (_u: string, i: RequestInit) => {
+      bodies.push(JSON.parse(i.body as string));
+      return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const api = createTelegramApi({ token: TOKEN, fetch: fetchFn });
+    await api.setChatMenuButton({ menuButton: { type: "commands" } });
+    await api.setChatMenuButton({ menuButton: { type: "commands" }, chatId: 42 });
+    expect(bodies[0]).toEqual({ menu_button: { type: "commands" } });
+    expect(bodies[1]).toEqual({ menu_button: { type: "commands" }, chat_id: 42 });
+  });
+
   it("getFile posts file_id and returns the result", async () => {
     let body: Record<string, unknown> = {};
     const fetchFn = (async (_u: string, i: RequestInit) => {

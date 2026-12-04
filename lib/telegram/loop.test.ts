@@ -6,6 +6,7 @@ import { runTelegramTick, type OffsetCache, type TelegramLoopDeps } from "./loop
 import { encodeDecision } from "./router";
 import type { SearchDeps, SearchParams } from "./search";
 import type { TelegramUpdate } from "./api";
+import type { PilotBotDeps } from "./pilot-bot";
 import { TelegramError } from "./errors";
 
 const OWNER = 1000;
@@ -49,6 +50,7 @@ function baseDeps(overrides: Partial<TelegramLoopDeps> = {}): TelegramLoopDeps {
     capture: {} as CaptureDeps,
     search: {} as SearchDeps,
     callback: {} as HandleCallbackDeps,
+    pilot: {} as PilotBotDeps,
     ...overrides
   };
 }
@@ -127,13 +129,14 @@ describe("runTelegramTick", () => {
     expect(currentOffset()).toBe(5);
   });
 
-  it("ignores an update outside the owner chat, still advances the offset, and calls no handler", async () => {
+  it("hands an update outside the owner chat to the pilot entry only, and advances the offset", async () => {
     const { pool, currentOffset } = fakePool();
     const updates: TelegramUpdate[] = [
       { update_id: 10, message: { message_id: 1, chat: { id: 9999 }, text: "hi" } }
     ];
     const api = fakeGetUpdates([updates, []]);
     let calledAny = false;
+    const pilotSeen: unknown[] = [];
     const deps = baseDeps({
       pool,
       api,
@@ -141,20 +144,63 @@ describe("runTelegramTick", () => {
         handleCapture: (async () => { calledAny = true; return {} as never; }) as never,
         handleSearch: (async () => { calledAny = true; return {} as never; }) as never,
         handleCommand: (async () => { calledAny = true; return {} as never; }) as never,
-        handleCallback: (async () => { calledAny = true; return {} as never; }) as never
+        handleCallback: (async () => { calledAny = true; return {} as never; }) as never,
+        handlePilotUpdate: (async (_deps: PilotBotDeps, update: unknown) => { pilotSeen.push(update); return { kind: "registered" }; }) as never
       }
     });
     const result = await runTelegramTick(deps, new AbortController().signal);
     expect(result).toEqual({ kind: "processed", count: 1 });
     expect(calledAny).toBe(false);
+    expect(pilotSeen).toEqual([updates[0]]);
     expect(currentOffset()).toBe(11);
+  });
+
+  it("does not call the pilot entry for an owner-chat update", async () => {
+    const { pool } = fakePool();
+    const api = fakeGetUpdates([[{ update_id: 12, message: { message_id: 1, chat: { id: OWNER }, text: "/help" } }], []]);
+    let pilotCalled = false;
+    const deps = baseDeps({
+      pool, api,
+      handlers: {
+        handleCommand: (async () => ({ kind: "help" })) as never,
+        handlePilotUpdate: (async () => { pilotCalled = true; return { kind: "registered" }; }) as never
+      }
+    });
+    await runTelegramTick(deps, new AbortController().signal);
+    expect(pilotCalled).toBe(false);
+  });
+
+  it("tallies what the pilot entry ignores under pilot:<reason>", async () => {
+    const { pool } = fakePool();
+    const api = fakeGetUpdates([[{ update_id: 13, message: { message_id: 1, chat: { id: 9999 }, text: "hi" } }], []]);
+    const logs: Record<string, unknown>[] = [];
+    const deps = baseDeps({
+      pool, api, log: (o) => logs.push(o),
+      handlers: { handlePilotUpdate: (async () => ({ kind: "ignored", reason: "not-private" })) as never }
+    });
+    await runTelegramTick(deps, new AbortController().signal);
+    expect(logs.find((l) => l.telegram === "ignored")!.counts).toEqual({ "pilot:not-private": 1 });
+  });
+
+  it("a throwing pilot entry is logged and the offset still advances", async () => {
+    const { pool, currentOffset } = fakePool();
+    const api = fakeGetUpdates([[{ update_id: 14, message: { message_id: 1, chat: { id: 9999 }, text: "hi" } }], []]);
+    const logs: Record<string, unknown>[] = [];
+    const deps = baseDeps({
+      pool, api, log: (o) => logs.push(o),
+      handlers: { handlePilotUpdate: (async () => { throw new Error("pilot boom"); }) as never }
+    });
+    const result = await runTelegramTick(deps, new AbortController().signal);
+    expect(result).toEqual({ kind: "processed", count: 1 });
+    expect(currentOffset()).toBe(15);
+    expect(logs.some((l) => l.telegram === "dispatch-failed" && l.error === "pilot boom")).toBe(true);
   });
 
   it("counts ignored updates by reason and logs the counts once per tick (not once per update)", async () => {
     const { pool, currentOffset } = fakePool();
     const updates: TelegramUpdate[] = [
-      { update_id: 30, message: { message_id: 1, chat: { id: 9999 }, text: "hi" } }, // not-owner
-      { update_id: 31, message: { message_id: 2, chat: { id: 9999 }, text: "hi again" } }, // not-owner
+      { update_id: 30, message: { message_id: 1, chat: { id: 9999 }, text: "hi" } }, // non-owner → pilot entry
+      { update_id: 31, message: { message_id: 2, chat: { id: 9999 }, text: "hi again" } }, // non-owner → pilot entry
       { update_id: 32, message: { message_id: 3, chat: { id: OWNER }, sticker: {} } }, // unsupported
       { update_id: 33, message: { message_id: 4, chat: { id: OWNER }, text: "/help" } } // not ignored
     ];
@@ -164,14 +210,17 @@ describe("runTelegramTick", () => {
       pool,
       api,
       log: (o) => logs.push(o),
-      handlers: { handleCommand: (async () => ({ kind: "help" })) as never }
+      handlers: {
+        handleCommand: (async () => ({ kind: "help" })) as never,
+        handlePilotUpdate: (async () => ({ kind: "ignored", reason: "not-private" })) as never
+      }
     });
     const result = await runTelegramTick(deps, new AbortController().signal);
     expect(result).toEqual({ kind: "processed", count: 4 });
     expect(currentOffset()).toBe(34);
     const ignoredLogs = logs.filter((l) => l.telegram === "ignored");
     expect(ignoredLogs).toHaveLength(1);
-    expect(ignoredLogs[0]!.counts).toEqual({ "not-owner": 2, unsupported: 1 });
+    expect(ignoredLogs[0]!.counts).toEqual({ "pilot:not-private": 2, unsupported: 1 });
   });
 
   it("logs nothing about ignored updates when there are none", async () => {

@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Pool } from "pg";
 import type { CaptureDeps } from "./capture";
 import { handleCapture } from "./capture";
+import { handlePilotUpdate, type PilotBotDeps } from "./pilot-bot";
 import type { CommandDeps } from "./commands";
 import { handleCommand } from "./commands";
 import type { HandleCallbackDeps } from "./decide";
@@ -24,7 +25,7 @@ const POLL_TIMEOUT_SECONDS = 25;
 const MIN_IDLE_INTERVAL_MS = 1_000;
 
 /**
- * The four update handlers this loop dispatches to (Tasks 3–6). Overridable purely for testing —
+ * The five update handlers this loop dispatches to (Tasks 3–6, plus the pilot entry). Overridable purely for testing —
  * so a test can prove a handler failure never wedges the loop (offset still advances, other
  * updates in the same tick still process) without relying on every real handler's own internal
  * safety net staying total forever.
@@ -34,9 +35,11 @@ export interface TelegramLoopHandlers {
   handleSearch: typeof handleSearch;
   handleCommand: typeof handleCommand;
   handleCallback: typeof handleCallback;
+  /** Everything outside the owner chat: pilot members' updates (and the registration flow). */
+  handlePilotUpdate: typeof handlePilotUpdate;
 }
 
-const defaultHandlers: TelegramLoopHandlers = { handleCapture, handleSearch, handleCommand, handleCallback };
+const defaultHandlers: TelegramLoopHandlers = { handleCapture, handleSearch, handleCommand, handleCallback, handlePilotUpdate };
 
 export interface TelegramLoopDeps {
   pool: Pool;
@@ -46,6 +49,8 @@ export interface TelegramLoopDeps {
   /** Also used as `CommandDeps` (`CommandDeps` is exactly `SearchDeps` — see commands.ts). */
   search: SearchDeps;
   callback: HandleCallbackDeps;
+  /** Deps for the pilot entry that handles every update outside the owner chat. */
+  pilot: PilotBotDeps;
   handlers?: Partial<TelegramLoopHandlers>;
   /**
    * In-memory copy of the persisted offset (2026-10-12 Neon fix): with it, an idle poll — the
@@ -116,6 +121,16 @@ async function dispatch(
   const classified = classifyUpdate(update as RouterUpdate, { ownerChatId: deps.ownerChatId });
   switch (classified.kind) {
     case "ignored":
+      if (classified.reason === "not-owner") {
+        // Not the owner chat: hand over to the pilot entry (never throws). What it drops is
+        // still tallied, under its own reason, so the per-tick log keeps a diagnostic trail.
+        const outcome = await handlers.handlePilotUpdate(deps.pilot, update);
+        if (outcome.kind === "ignored") {
+          const key = `pilot:${outcome.reason}`;
+          ignoredCounts[key] = (ignoredCounts[key] ?? 0) + 1;
+        }
+        return;
+      }
       // Silently dropped by design (not-owner, malformed callback, unsupported message shape,
       // …) — tallied here and logged once per tick (see runTelegramTick) rather than per update,
       // so a misconfigured TELEGRAM_OWNER_CHAT_ID (every update classifying as not-owner) still

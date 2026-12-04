@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { deleteMemberItem, getMemberItem, listMemberItems, saveMemberItem, searchMemberItems } from "./items";
+import {
+  deleteMemberItem, findLiveItemForEntity, getMemberItem, getMemberItemCard, listMemberItems, resolveCaptureEntity, saveMemberItem,
+  searchMemberItems
+} from "./items";
 
 const ITEM = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: new Date("2026-12-04"), title: "T", type: "skill", card: {} };
 
@@ -19,7 +22,10 @@ const runAll: Array<[string, (pool: never) => Promise<unknown>]> = [
   ["listMemberItems", (p) => listMemberItems(p, "mem_x")],
   ["searchMemberItems", (p) => searchMemberItems(p, "mem_x", "agent")],
   ["getMemberItem", (p) => getMemberItem(p, "mem_x", "itm_1")],
-  ["deleteMemberItem", (p) => deleteMemberItem(p, "mem_x", "itm_1")]
+  ["getMemberItemCard", (p) => getMemberItemCard(p, "mem_x", "itm_1")],
+  ["deleteMemberItem", (p) => deleteMemberItem(p, "mem_x", "itm_1")],
+  ["resolveCaptureEntity", (p) => resolveCaptureEntity(p, "mem_x", "cap_1")],
+  ["findLiveItemForEntity", (p) => findLiveItemForEntity(p, "mem_x", "ent_1", "cap_1")]
 ];
 
 describe("member items isolation", () => {
@@ -48,7 +54,20 @@ describe("member items isolation", () => {
     await listMemberItems(pool, "mem_x");
     await searchMemberItems(pool, "mem_x", "a");
     await getMemberItem(pool, "mem_x", "itm_1");
+    await getMemberItemCard(pool, "mem_x", "itm_1");
     for (const c of calls) expect(c.text).toMatch(/deleted_at IS NULL/);
+  });
+
+  it("getMemberItemCard reads the entity's card fields for the member's item; null when absent", async () => {
+    const row = { itemId: "itm_1", title: "T", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null };
+    const calls: Array<{ text: string; values: unknown[] }> = [];
+    const pool = { query: async (text: string, values: unknown[]) => { calls.push({ text, values }); return { rows: [row] }; } } as never;
+    expect(await getMemberItemCard(pool, "mem_x", "itm_1")).toEqual(row);
+    expect(calls[0].text).toMatch(/mi\.id = \$2/);
+    expect(calls[0].text).toMatch(/e\.summary_points/);
+    expect(calls[0].values).toEqual(["mem_x", "itm_1"]);
+    const empty = { query: async () => ({ rows: [] }) } as never;
+    expect(await getMemberItemCard(empty, "mem_x", "itm_1")).toBeNull();
   });
 
   it("search matches title and card text with an escaped ILIKE pattern", async () => {

@@ -89,35 +89,46 @@ async function rejected(
   return { kind: "rejected", reason, detail: message };
 }
 
-async function resolveImageInput(deps: CaptureDeps, update: Extract<CaptureUpdate, { kind: "image" }>): Promise<CaptureInput | CaptureOutcome> {
+const OVERSIZED_TEXT = "图片太大了，最大支持 10 MB";
+const DOWNLOAD_FAILED_TEXT = "图片下载失败，请稍后重试";
+const UNSUPPORTED_MIME_TEXT = "暂不支持这种图片格式，请发送 PNG、JPEG 或 WEBP";
+
+export type ImageDownload =
+  | { ok: true; input: CaptureInput }
+  | { ok: false; reason: "oversized" | "download-failed" | "unsupported-mime"; message: string };
+
+/**
+ * Downloads a Telegram image (capped at {@link MAX_IMAGE_BYTES}) and sniffs its mime type.
+ * Never throws; a failure carries the Chinese reply to send. Shared by the owner and pilot paths.
+ */
+export async function downloadTelegramImage(
+  api: Pick<TelegramApi, "getFile" | "downloadFile">, fileId: string
+): Promise<ImageDownload> {
+  const fail = (reason: "oversized" | "download-failed" | "unsupported-mime", message: string): ImageDownload =>
+    ({ ok: false, reason, message });
+
   let filePath: string | undefined;
   try {
-    const file = await deps.api.getFile({ fileId: update.fileId });
-    if (file.file_size !== undefined && file.file_size > MAX_IMAGE_BYTES) {
-      return rejected(deps, update, "oversized", "图片太大了，最大支持 10 MB");
-    }
+    const file = await api.getFile({ fileId });
+    if (file.file_size !== undefined && file.file_size > MAX_IMAGE_BYTES) return fail("oversized", OVERSIZED_TEXT);
     filePath = file.file_path;
   } catch (error) {
     void error;
-    return rejected(deps, update, "download-failed", "图片下载失败，请稍后重试");
+    return fail("download-failed", DOWNLOAD_FAILED_TEXT);
   }
-  if (!filePath) {
-    return rejected(deps, update, "download-failed", "图片下载失败，请稍后重试");
-  }
+  if (!filePath) return fail("download-failed", DOWNLOAD_FAILED_TEXT);
 
   let bytes: Uint8Array;
   try {
-    bytes = await deps.api.downloadFile({ filePath, maxBytes: MAX_IMAGE_BYTES });
+    bytes = await api.downloadFile({ filePath, maxBytes: MAX_IMAGE_BYTES });
   } catch (error) {
-    if (isOversizeError(error)) return rejected(deps, update, "oversized", "图片太大了，最大支持 10 MB");
-    return rejected(deps, update, "download-failed", "图片下载失败，请稍后重试");
+    if (isOversizeError(error)) return fail("oversized", OVERSIZED_TEXT);
+    return fail("download-failed", DOWNLOAD_FAILED_TEXT);
   }
 
   const mimeType = sniffImageMime(bytes);
-  if (!mimeType) {
-    return rejected(deps, update, "unsupported-mime", "暂不支持这种图片格式，请发送 PNG、JPEG 或 WEBP");
-  }
-  return { source: "telegram", kind: "image", bytes, mimeType };
+  if (!mimeType) return fail("unsupported-mime", UNSUPPORTED_MIME_TEXT);
+  return { ok: true, input: { source: "telegram", kind: "image", bytes, mimeType } };
 }
 
 /**
@@ -130,9 +141,9 @@ export async function handleCapture(deps: CaptureDeps, update: CaptureUpdate): P
   try {
     let input: CaptureInput;
     if (update.kind === "image") {
-      const resolved = await resolveImageInput(deps, update);
-      if ("kind" in resolved && (resolved.kind === "rejected")) return resolved;
-      input = resolved as CaptureInput;
+      const image = await downloadTelegramImage(deps.api, update.fileId);
+      if (!image.ok) return rejected(deps, update, image.reason, image.message);
+      input = image.input;
     } else if (update.kind === "url") {
       input = { source: "telegram", kind: "url", url: update.url };
     } else {

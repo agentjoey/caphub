@@ -27,6 +27,10 @@ function deps(kind: Kind, opts: {
   /** anchor → entity id, as entity_anchors would hold them (live entities only). */
   anchorHits?: Record<string, string>;
   vector?: { id: string; score: number } | null;
+  /** Throws for a vector query when this returns true. */
+  vectorThrows?: (values: unknown[]) => boolean;
+  /** embedDocument's result; null = no embedding. */
+  embedDocumentResult?: number[] | null;
   embedQueryResult?: number[] | null;
   extractionValue?: unknown;
   /** saveMemberItem's re-read returns an item for this other capture. */
@@ -77,7 +81,11 @@ function deps(kind: Kind, opts: {
           .map(([anchor, entity_id]) => ({ anchor, entity_id }))
       };
     }
-    if (text.includes("1 - (e.embedding <=> $1::vector)")) return { rows: opts.vector ? [opts.vector] : [] };
+    if (text.includes("1 - (e.embedding <=> $1::vector)")) {
+      if (opts.vectorThrows && opts.vectorThrows(values)) throw new Error("vector query failed");
+      const exclude = values[1] as string[];
+      return { rows: opts.vector && !exclude.includes(opts.vector.id) ? [opts.vector] : [] };
+    }
     if (text.startsWith("SELECT slug, label_zh, label_en, keywords FROM caphub_v2.scenarios")) {
       return { rows: [{ slug: "coding", label_zh: "编程", label_en: "Coding", keywords: ["code"] }] };
     }
@@ -121,7 +129,8 @@ function deps(kind: Kind, opts: {
     },
     threshold: 0.8,
     embedQuery: async () => { calls.push("embedQuery"); return opts.embedQueryResult ?? [0.1, 0.2]; },
-    embedDocument: async (text: string) => { calls.push("embedDocument"); embedDocumentText = text; return [0.3, 0.4]; },
+    embedDocument: async (text: string) => { calls.push("embedDocument"); embedDocumentText = text; return opts.embedDocumentResult === undefined ? [0.3, 0.4] : opts.embedDocumentResult; },
+    docThreshold: 0.96,
     queryThreshold: opts.queryThreshold ?? null,
     fetchCanonical: async () => {
       calls.push("fetchCanonical");
@@ -229,6 +238,19 @@ describe("runPilotPipeline", () => {
     expect(sql.filter((q) => q.text === "BEGIN")).toHaveLength(1);
   });
 
+  it("a failing pre-analysis vector match only warns and falls through to the full analysis", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { d, calls, sql } = deps("text", {
+      text: "a note about some tool", queryThreshold: 0.8, vectorThrows: (values) => values[0] === "[0.1,0.2]"
+    });
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(calls).toEqual(["embedQuery", "search", "reason", "embedDocument"]);
+    expect(find(sql, "1 - (e.embedding <=> $1::vector)").map((q) => q.values[0])).toEqual(["[0.1,0.2]", "[0.3,0.4]"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("pre-analysis vector match failed"));
+    warn.mockRestore();
+  });
+
   it("does not call embedQuery when the query threshold is null", async () => {
     const { d, calls } = deps("text", { text: "a note about some tool", queryThreshold: null });
     const out = await run(d);
@@ -246,7 +268,10 @@ describe("runPilotPipeline", () => {
     expect(out.method).toBe("new");
     expect(out.entityId).not.toBe("ent_old");
     expect(find(sql, "c.dedupe_key = $1")).toEqual([]);
-    expect(find(sql, "1 - (e.embedding <=> $1::vector)")).toEqual([]);
+    // Only the post-analysis card-to-card check runs, and it excludes the rejected entity.
+    const vectorQueries = find(sql, "1 - (e.embedding <=> $1::vector)");
+    expect(vectorQueries).toHaveLength(1);
+    expect(vectorQueries[0].values[1]).toEqual(["ent_old"]);
     expect(calls).not.toContain("embedQuery");
     expect(find(sql, "FROM caphub_v2.entity_anchors a")[0].values).toEqual([["github:acme/widget"], ["ent_old"]]);
     const rejected = find(sql, "SELECT rejected_entity_id FROM caphub_v2.entity_mismatches")[0];
@@ -418,4 +443,52 @@ describe("runPilotPipeline", () => {
     expect(out.method).toBe("new");
     expect(calls).toEqual(["video", "search", "reason", "embedDocument"]);
   });
+  describe("post-analysis card-to-card dedupe", () => {
+    it("attaches to the existing entity with method vector and skips createEntity", async () => {
+      const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
+      const out = await run(d);
+      await settle();
+      expect(out).toEqual({ entityId: "ent_old", itemId: "itm_1", method: "vector" });
+      expect(find(sql, "INSERT INTO caphub_v2.entities")).toEqual([]);
+      const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
+      expect(insert.client).toBe(true);
+      expect(insert.values.slice(2)).toEqual(["ent_old", "cap_p", "vector", 0.97]);
+      expect(find(sql, "SELECT source_url, source_facts FROM caphub_v2.entities")[0].values[0]).toBe("ent_old");
+    });
+
+    it("creates a new entity when nothing clears the doc threshold", async () => {
+      const { d, sql } = deps("text", { vector: null });
+      const out = await run(d);
+      expect(out.method).toBe("new");
+      expect(find(sql, "INSERT INTO caphub_v2.entities")).toHaveLength(1);
+      expect(find(sql, "1 - (e.embedding <=> $1::vector)")).toHaveLength(1);
+    });
+
+    it("force_new: passes every rejected entity as excludeEntityIds", async () => {
+      const { d, sql } = deps("text", {
+        forceNew: true, rejectEntityId: "ent_second", priorRejected: ["ent_first", "ent_second"],
+        vector: { id: "ent_first", score: 0.99 }
+      });
+      const out = await run(d);
+      expect(out.method).toBe("new");
+      expect(find(sql, "1 - (e.embedding <=> $1::vector)")[0].values[1]).toEqual(["ent_first", "ent_second"]);
+    });
+
+    it("a matchVector failure only logs and still creates the entity", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { d } = deps("text", { vectorThrows: () => true });
+      const out = await run(d);
+      expect(out.method).toBe("new");
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("does not check when there is no embedding", async () => {
+      const { d, sql } = deps("text", { embedDocumentResult: null, vector: { id: "ent_old", score: 0.99 } });
+      const out = await run(d);
+      expect(out.method).toBe("new");
+      expect(find(sql, "1 - (e.embedding <=> $1::vector)")).toEqual([]);
+    });
+  });
+
 });
