@@ -510,3 +510,17 @@ describe("runNotifyTick — finished deep-analysis runs", () => {
     expect(select.text).not.toContain("DISTINCT ON");
   });
 });
+
+describe("runNotifyTick — owner-only selection (pilot isolation)", () => {
+  it("scopes the candidate, failed-run and deep-run queries to the owner's captures", async () => {
+    const { pool, calls } = fakePool([]);
+    await runNotifyTick({ pool, api: fakeApi(), ownerChatId: 1000 }, new AbortController().signal);
+    const select = (needle: string) => calls.find((c) => c.text.includes(needle));
+    for (const needle of ["FROM caphub_v2.capabilities cb", "SELECT DISTINCT ON (c.id)", "ar.kind = 'deep'"]) {
+      const c = select(needle);
+      expect(c, needle).toBeDefined();
+      expect(c!.text).toContain("c.member_id = $1");
+      expect(c!.values).toEqual(["mem_owner"]);
+    }
+  });
+});

@@ -1,0 +1,421 @@
+import { describe, expect, it, vi } from "vitest";
+import type { CanonicalResult } from "./canonical";
+import { runPilotPipeline, type PilotDeps } from "./pilot";
+
+const card = {
+  title: "Foo 工具（SKL-0157）", type: "skill", summary: "与 SKL-0157 类似的 s",
+  summary_points: [{ label: "l1", text: "像 TOL-0012" }, { label: "l2", text: "t2" }, { label: "l3", text: "t3" }],
+  signals: ["a", "b"], suggested_verdict: "keep", suggested_reason: "r",
+  confidence: 0.9, usage: "integrate", playbook: { kind: "integrate", install: [], repo: null }, tags: ["x"],
+  source_url: "https://github.com/acme/widget",
+  scenarios: ["coding"], score: 4, score_reason: "r", source_facts: {}, overlap: { relation: "none", target: null, reason: "" }
+};
+const extraction = { what: "a widget tool", visible_text: "", commands: [], prompts: [], source_hints: [] as string[], questions: [] };
+
+const YOUTUBE_URL = "https://youtu.be/tYvu6IpSfiM";
+const LEASE = { runId: "run_p", captureId: "cap_p", pipeline: "mixed" as const, ownerToken: "t" };
+
+type Kind = "image" | "text" | "url" | "video";
+
+function deps(kind: Kind, opts: {
+  queryThreshold?: number | null;
+  forceNew?: boolean; rejectEntityId?: string | null;
+  /** Entities this member already rejected for this capture (entity_mismatches rows). */
+  priorRejected?: string[];
+  /** Entity matchExact finds. */
+  exact?: string | null;
+  /** anchor → entity id, as entity_anchors would hold them (live entities only). */
+  anchorHits?: Record<string, string>;
+  vector?: { id: string; score: number } | null;
+  embedQueryResult?: number[] | null;
+  extractionValue?: unknown;
+  /** saveMemberItem's re-read returns an item for this other capture. */
+  otherItemCapture?: string;
+  /** saveMemberItem's re-read finds nothing (capture not the member's). */
+  notOwned?: boolean;
+  /** Entity row returned by the stale-facts lookup; undefined = fresh / no source_url. */
+  staleEntity?: { source_url: string; source_facts: Record<string, unknown> | null };
+  canonical?: CanonicalResult;
+  canonicalThrows?: boolean;
+  /** fetchCanonical waits for this before answering. */
+  canonicalGate?: Promise<void>;
+  text?: string;
+} = {}) {
+  const calls: string[] = [];
+  const sql: Array<{ text: string; values: unknown[]; client?: boolean }> = [];
+  let reasonPromptSeen = "";
+  let embedDocumentText = "";
+  const query = async (text: string, values: unknown[] = []) => {
+    sql.push({ text, values });
+    if (text.includes("FROM caphub_v2.analysis_runs") && text.includes("FOR UPDATE")) return { rows: [{ id: LEASE.runId }] };
+    if (text.includes("FROM caphub_v2.analysis_runs") && text.includes("clock_timestamp")) return { rows: [{ lease_active: true }] };
+    if (text.startsWith("SELECT kind, object_key")) {
+      return {
+        rows: [{
+          kind: kind === "video" ? "url" : kind,
+          object_key: kind === "image" ? "sha256/aa/" + "a".repeat(64) : null,
+          mime_type: kind === "image" ? "image/png" : null,
+          text: kind === "text" ? (opts.text ?? "看看 https://github.com/acme/widget") : null,
+          url: kind === "url" ? "https://example.com/a" : kind === "video" ? YOUTUBE_URL : null,
+          member_id: "mem_p", dedupe_key: "dk_1"
+        }]
+      };
+    }
+    if (text.startsWith("SELECT force_new, reject_entity_id")) {
+      return { rows: [{ force_new: opts.forceNew ?? false, reject_entity_id: opts.rejectEntityId ?? null }] };
+    }
+    if (text.startsWith("SELECT rejected_entity_id FROM caphub_v2.entity_mismatches")) {
+      return { rows: (opts.priorRejected ?? []).map((rejected_entity_id) => ({ rejected_entity_id })) };
+    }
+    if (text.includes("c.dedupe_key = $1")) return { rows: opts.exact ? [{ entity_id: opts.exact }] : [] };
+    if (text.includes("FROM caphub_v2.entity_anchors a")) {
+      const wanted = values[0] as string[];
+      const exclude = values[1] as string[];
+      return {
+        rows: Object.entries(opts.anchorHits ?? {})
+          .filter(([anchor, id]) => wanted.includes(anchor) && !exclude.includes(id))
+          .map(([anchor, entity_id]) => ({ anchor, entity_id }))
+      };
+    }
+    if (text.includes("1 - (e.embedding <=> $1::vector)")) return { rows: opts.vector ? [opts.vector] : [] };
+    if (text.startsWith("SELECT slug, label_zh, label_en, keywords FROM caphub_v2.scenarios")) {
+      return { rows: [{ slug: "coding", label_zh: "编程", label_en: "Coding", keywords: ["code"] }] };
+    }
+    if (text.includes("FROM caphub_v2.member_items mi")) {
+      if (opts.notOwned) return { rows: [] };
+      return {
+        rows: [{
+          id: opts.otherItemCapture ? "itm_other" : "itm_1", entityId: values[1], captureId: opts.otherItemCapture ?? values[2],
+          createdAt: new Date(), title: "t", type: "skill", card: {}
+        }]
+      };
+    }
+    if (text.startsWith("SELECT source_url, source_facts FROM caphub_v2.entities")) return { rows: opts.staleEntity ? [opts.staleEntity] : [] };
+    return { rows: [] };
+  };
+  const pool = {
+    query: (text: string, values: unknown[] = []) => query(text, values),
+    connect: async () => ({
+      query: (text: string, values: unknown[] = []) => { const r = query(text, values); sql[sql.length - 1].client = true; return r; },
+      release: () => {}
+    })
+  };
+  const d: PilotDeps = {
+    pool: pool as never,
+    objects: { get: async () => new Uint8Array([1]) } as never,
+    vision: { provider: "minimax", model: "m", invoke: async () => { calls.push("vision"); return { value: opts.extractionValue ?? extraction, usage: { inputTokens: 1, outputTokens: 1 } }; } },
+    video: { provider: "gemini", model: "v", invoke: async () => { calls.push("video"); return { value: extraction, usage: { inputTokens: 1, outputTokens: 1 } }; } },
+    search: { provider: "tavily", model: "s", search: async () => { calls.push("search"); return { value: { sources: [] }, usage: { inputTokens: 0, outputTokens: 0 } }; } },
+    reason: {
+      provider: "deepseek", model: "d",
+      invoke: async (input: { prompt: string }) => { calls.push("reason"); reasonPromptSeen = input.prompt; return { value: card, usage: { inputTokens: 1, outputTokens: 1 } }; }
+    },
+    material: {
+      ocr: async () => "",
+      fetch: kind === "url"
+        ? (async () => new Response("page body https://github.com/other/thing", { status: 200, headers: { "content-type": "text/plain" } })) as typeof fetch
+        : kind === "video"
+          ? (async () => new Response(JSON.stringify({ items: [{ snippet: { title: "v", channelTitle: "c", publishedAt: "2026-09-20T00:00:00Z", description: "" }, contentDetails: { duration: "PT5M" } }] }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch
+          : undefined,
+      youtubeApiKey: "yt"
+    },
+    threshold: 0.8,
+    embedQuery: async () => { calls.push("embedQuery"); return opts.embedQueryResult ?? [0.1, 0.2]; },
+    embedDocument: async (text: string) => { calls.push("embedDocument"); embedDocumentText = text; return [0.3, 0.4]; },
+    queryThreshold: opts.queryThreshold ?? null,
+    fetchCanonical: async () => {
+      calls.push("fetchCanonical");
+      await opts.canonicalGate;
+      if (opts.canonicalThrows) throw new Error("network down");
+      return opts.canonical ?? null;
+    }
+  };
+  return { d, calls, sql, reasonPrompt: () => reasonPromptSeen, embedDocumentText: () => embedDocumentText };
+}
+
+async function withPng(d: PilotDeps) {
+  const sharp = (await import("sharp")).default;
+  const png = new Uint8Array(await sharp({ create: { width: 1, height: 1, channels: 3, background: "#fff" } }).png().toBuffer());
+  d.objects = { get: async () => png } as never;
+}
+
+const run = (d: PilotDeps) => runPilotPipeline(d, LEASE, new AbortController().signal);
+/** Lets the fire-and-forget source-facts refresh run to completion. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const find = (sql: Array<{ text: string; values: unknown[]; client?: boolean }>, needle: string) => sql.filter((q) => q.text.includes(needle));
+const MODEL_CALLS = ["vision", "video", "search", "reason", "embedQuery", "embedDocument"];
+
+describe("runPilotPipeline", () => {
+  it("exact match: reuses the entity without any model call and records method + verification in one transaction", async () => {
+    const { d, calls, sql } = deps("image", { exact: "ent_same", queryThreshold: 0.8 });
+    await withPng(d);
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_same", itemId: "itm_1", method: "exact" });
+    expect(calls.filter((c) => MODEL_CALLS.includes(c))).toEqual([]);
+    const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
+    expect(insert.values).toEqual(["mem_p", expect.stringMatching(/^itm_/), "ent_same", "cap_p", "exact", null]);
+    const ver = find(sql, "INSERT INTO caphub_v2.verification_events")[0];
+    expect(ver.values).toEqual(["mem_p", "ent_same", "cap_p"]);
+    const tx = sql.filter((q) => q.client).map((q) => q.text.includes("member_items (") ? "save"
+      : q.text.includes("FROM caphub_v2.member_items mi") ? "reread"
+      : q.text.includes("verification_events") ? "verify"
+      : q.text.includes("FOR UPDATE") ? "lease-lock" : q.text.includes("clock_timestamp") ? "lease-check" : q.text);
+    expect(tx).toEqual(["BEGIN", "lease-lock", "lease-check", "save", "reread", "verify", "lease-check", "COMMIT"]);
+  });
+
+  it("anchor match: only the vision call runs; search and reason are skipped", async () => {
+    const { d, calls } = deps("image", {
+      extractionValue: { ...extraction, source_hints: ["repo: github.com/acme/widget"] },
+      anchorHits: { "github:acme/widget": "ent_a" }
+    });
+    await withPng(d);
+    const out = await run(d);
+    expect(out.method).toBe("anchor");
+    expect(out.entityId).toBe("ent_a");
+    expect(calls).toEqual(["vision"]);
+  });
+
+  it("vector match (threshold set): embeds the identification text, skips search and reason, stores the score", async () => {
+    const { d, calls, sql } = deps("text", { text: "a note about some tool", queryThreshold: 0.8, vector: { id: "ent_v", score: 0.91 } });
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_v", itemId: "itm_1", method: "vector" });
+    expect(calls).toEqual(["embedQuery"]);
+    const vectorQuery = find(sql, "1 - (e.embedding <=> $1::vector)")[0];
+    expect(vectorQuery.values).toEqual(["[0.1,0.2]", []]);
+    expect(find(sql, "entity_mismatches")).toEqual([]);
+    const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
+    expect(insert.values.slice(4)).toEqual(["vector", 0.91]);
+  });
+
+  it("miss: runs vision, search and reason with no owner library context, then creates the entity in the same transaction as the item", async () => {
+    const { d, calls, sql, reasonPrompt, embedDocumentText } = deps("image", {
+      extractionValue: { ...extraction, source_hints: ["https://example.org/tool/page"] }
+    });
+    await withPng(d);
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(out.entityId).toMatch(/^ent_/);
+    expect(calls).toEqual(["vision", "search", "reason", "embedDocument"]);
+    expect(reasonPrompt()).not.toContain("SKL-");
+    expect(reasonPrompt()).not.toContain("库里已有的相似能力");
+    expect(reasonPrompt()).toContain("库里没有相似能力");
+    expect(reasonPrompt()).toContain("已有标签（优先复用，找到贴切的就不要新造）：（空）");
+    // Owner library is never read: the only capabilities references are match.ts's liveness checks.
+    for (const q of find(sql, "caphub_v2.capabilities")) {
+      for (const use of q.text.matchAll(/caphub_v2\.capabilities\s+(\w+\s+\w+\s+\w+\.\w+)/g)) {
+        expect(["lc WHERE lc.entity_id", "k ON k.capture_id"]).toContain(use[1].replace(/\s+/g, " "));
+      }
+    }
+    expect(find(sql, "caphub_v2.tags")).toEqual([]);
+
+    const entity = find(sql, "INSERT INTO caphub_v2.entities")[0];
+    expect(entity.client).toBe(true);
+    expect(entity.values[0]).toBe(out.entityId);
+    expect(entity.values[1]).toBe("Foo 工具");
+    expect(entity.values[4]).toBe("与 类似的 s");
+    expect(String(entity.values[5])).not.toContain("TOL-");
+    expect(entity.values[8]).toBe("https://github.com/acme/widget");
+    expect(entity.values[10]).toBe("[0.3,0.4]");
+    expect(embedDocumentText()).toContain("Foo 工具");
+    expect(embedDocumentText()).toContain("编程");
+    const anchors = find(sql, "INSERT INTO caphub_v2.entity_anchors").map((q) => q.values[0]);
+    expect(anchors).toEqual(["url:example.org/tool/page", "github:acme/widget"]);
+    const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
+    expect(insert.client).toBe(true);
+    expect(insert.values.slice(2)).toEqual([out.entityId, "cap_p", "new", null]);
+    expect(find(sql, "INSERT INTO caphub_v2.verification_events")[0].values).toEqual(["mem_p", out.entityId, "cap_p"]);
+    expect(find(sql, "entity_mismatches")).toEqual([]);
+    // Same transaction: one BEGIN/COMMIT around entity + item + verification.
+    expect(sql.filter((q) => q.text === "BEGIN")).toHaveLength(1);
+  });
+
+  it("does not call embedQuery when the query threshold is null", async () => {
+    const { d, calls } = deps("text", { text: "a note about some tool", queryThreshold: null });
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(calls).not.toContain("embedQuery");
+    expect(calls).toEqual(["search", "reason", "embedDocument"]);
+  });
+
+  it("force_new: skips exact and vector matching, ignores the rejected entity's anchor, re-points the item and resolves the mismatch", async () => {
+    const { d, calls, sql } = deps("text", {
+      forceNew: true, rejectEntityId: "ent_old", exact: "ent_old", queryThreshold: 0.8, vector: { id: "ent_old", score: 0.99 },
+      anchorHits: { "github:acme/widget": "ent_old" }
+    });
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(out.entityId).not.toBe("ent_old");
+    expect(find(sql, "c.dedupe_key = $1")).toEqual([]);
+    expect(find(sql, "1 - (e.embedding <=> $1::vector)")).toEqual([]);
+    expect(calls).not.toContain("embedQuery");
+    expect(find(sql, "FROM caphub_v2.entity_anchors a")[0].values).toEqual([["github:acme/widget"], ["ent_old"]]);
+    const rejected = find(sql, "SELECT rejected_entity_id FROM caphub_v2.entity_mismatches")[0];
+    expect(rejected.text).toContain("WHERE capture_id = $1 AND member_id = $2");
+    expect(rejected.values).toEqual(["cap_p", "mem_p"]);
+    const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
+    expect(insert.text).toContain("ON CONFLICT (capture_id) DO UPDATE");
+    expect(insert.values[2]).toBe(out.entityId);
+    const resolved = find(sql, "UPDATE caphub_v2.entity_mismatches")[0];
+    expect(resolved.client).toBe(true);
+    expect(resolved.values).toEqual([out.entityId, "cap_p", "mem_p"]);
+  });
+
+  it("force_new: excludes every entity this member rejected for the capture, not only the last one", async () => {
+    const { d, sql } = deps("text", {
+      forceNew: true, rejectEntityId: "ent_second", priorRejected: ["ent_first", "ent_second"],
+      anchorHits: { "github:acme/widget": "ent_first" }
+    });
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(out.entityId).not.toBe("ent_first");
+    expect(find(sql, "FROM caphub_v2.entity_anchors a")[0].values[1]).toEqual(["ent_first", "ent_second"]);
+  });
+
+  it("force_new: an anchor to a different entity still matches and resolves the mismatch to it", async () => {
+    const { d, calls, sql } = deps("text", {
+      forceNew: true, rejectEntityId: "ent_old", anchorHits: { "github:acme/widget": "ent_b" }
+    });
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_b", itemId: "itm_1", method: "anchor" });
+    expect(calls).toEqual([]);
+    expect(find(sql, "UPDATE caphub_v2.entity_mismatches")[0].values).toEqual(["ent_b", "cap_p", "mem_p"]);
+  });
+
+  it("force_new: when the member already collects the new entity through another capture, retires this capture's item and still moves the verification", async () => {
+    const { d, sql } = deps("text", {
+      forceNew: true, rejectEntityId: "ent_old", anchorHits: { "github:acme/widget": "ent_b" }, otherItemCapture: "cap_other"
+    });
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_b", itemId: "itm_other", method: "anchor" });
+    const retire = find(sql, "UPDATE caphub_v2.member_items SET deleted_at = now()")[0];
+    expect(retire.client).toBe(true);
+    expect(retire.values).toEqual(["cap_p", "mem_p"]);
+    expect(find(sql, "INSERT INTO caphub_v2.verification_events")[0].values).toEqual(["mem_p", "ent_b", "cap_p"]);
+  });
+
+  it("fails with CAPTURE_NOT_FOUND when the capture is not the member's", async () => {
+    const { d } = deps("text", { exact: "ent_same", notOwned: true });
+    await expect(run(d)).rejects.toMatchObject({ code: "CAPTURE_NOT_FOUND" });
+  });
+
+  it("refreshes stale source facts after a hit, merging the canonical repo facts", async () => {
+    const { d, calls, sql } = deps("text", {
+      exact: "ent_same",
+      staleEntity: { source_url: "https://github.com/acme/widget", source_facts: { license: "MIT", stars: 1 } },
+      canonical: { kind: "repo", url: "https://github.com/acme/widget", title: "w", text: "", facts: { repo_url: "https://github.com/acme/widget", stars: 42 } }
+    });
+    const out = await run(d);
+    expect(out.method).toBe("exact");
+    await settle();
+    expect(calls).toEqual(["fetchCanonical"]);
+    const lookup = find(sql, "SELECT source_url, source_facts FROM caphub_v2.entities")[0];
+    expect(lookup.values).toEqual(["ent_same", 30]);
+    const update = find(sql, "UPDATE caphub_v2.entities SET source_facts")[0];
+    expect(update.client).toBeUndefined();
+    const facts = JSON.parse(String(update.values[1]));
+    expect(facts).toMatchObject({ license: "MIT", stars: 42, repo_url: "https://github.com/acme/widget" });
+    expect(facts.as_of).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("a failing source-facts refresh does not affect the result", async () => {
+    const { d, calls, sql } = deps("text", {
+      exact: "ent_same", staleEntity: { source_url: "https://github.com/acme/widget", source_facts: null }, canonicalThrows: true
+    });
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_same", itemId: "itm_1", method: "exact" });
+    await settle();
+    expect(calls).toEqual(["fetchCanonical"]);
+    expect(find(sql, "UPDATE caphub_v2.entities")).toEqual([]);
+  });
+
+  it("returns without waiting for a slow source-facts refresh, which finishes afterwards through the pool", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { d, calls, sql } = deps("text", {
+      exact: "ent_same", canonicalGate: gate,
+      staleEntity: { source_url: "https://github.com/acme/widget", source_facts: null },
+      canonical: { kind: "repo", url: "https://github.com/acme/widget", title: "w", text: "", facts: { repo_url: "https://github.com/acme/widget", stars: 7 } }
+    });
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_same", itemId: "itm_1", method: "exact" });
+    await settle();
+    expect(calls).toEqual(["fetchCanonical"]);
+    expect(find(sql, "UPDATE caphub_v2.entities SET source_facts")).toEqual([]);
+    release();
+    await vi.waitFor(() => expect(find(sql, "UPDATE caphub_v2.entities SET source_facts")).toHaveLength(1));
+    const update = find(sql, "UPDATE caphub_v2.entities SET source_facts")[0];
+    expect(update.client).toBeUndefined();
+    expect(JSON.parse(String(update.values[1]))).toMatchObject({ stars: 7 });
+  });
+
+  it("does not refresh fresh facts or new entities", async () => {
+    const hit = deps("text", { exact: "ent_same" });
+    await run(hit.d);
+    await settle();
+    expect(find(hit.sql, "SELECT source_url, source_facts FROM caphub_v2.entities")).toHaveLength(1);
+    expect(hit.calls).not.toContain("fetchCanonical");
+    const miss = deps("text", { text: "plain note" });
+    await run(miss.d);
+    await settle();
+    expect(miss.calls).not.toContain("fetchCanonical");
+    expect(find(miss.sql, "SELECT source_url, source_facts FROM caphub_v2.entities")).toEqual([]);
+  });
+
+  it("visible text: a single link is used for matching", async () => {
+    const { d, sql } = deps("image", {
+      extractionValue: { ...extraction, visible_text: "截图里只有 https://github.com/one/repo 这个" },
+      anchorHits: { "github:one/repo": "ent_one" }
+    });
+    await withPng(d);
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_one", itemId: "itm_1", method: "anchor" });
+    expect(find(sql, "FROM caphub_v2.entity_anchors a")[0].values[0]).toEqual(["github:one/repo"]);
+  });
+
+  it("visible text: several links are ignored for matching, and a new entity registers none of them", async () => {
+    const { d, sql } = deps("image", {
+      extractionValue: {
+        ...extraction, source_hints: ["https://example.org/tool/page"],
+        visible_text: "awesome list: https://github.com/one/repo https://github.com/two/repo https://github.com/three/repo"
+      },
+      anchorHits: { "github:two/repo": "ent_two" }
+    });
+    await withPng(d);
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(find(sql, "FROM caphub_v2.entity_anchors a")[0].values[0]).toEqual(["url:example.org/tool/page"]);
+    const anchors = find(sql, "INSERT INTO caphub_v2.entity_anchors").map((q) => q.values[0]);
+    expect(anchors).toEqual(["url:example.org/tool/page", "github:acme/widget"]);
+  });
+
+  it("new entity: registers the capture url, source hints and card facts, never free-text or visible-text anchors", async () => {
+    const single = deps("image", { extractionValue: { ...extraction, visible_text: "just https://example.net/one/thing" } });
+    await withPng(single.d);
+    expect((await run(single.d)).method).toBe("new");
+    expect(find(single.sql, "FROM caphub_v2.entity_anchors a")[0].values[0]).toEqual(["url:example.net/one/thing"]);
+    expect(find(single.sql, "INSERT INTO caphub_v2.entity_anchors").map((q) => q.values[0])).toEqual(["github:acme/widget"]);
+
+    const text = deps("text", { text: "看看 https://example.net/two/thing 和 https://example.net/three/thing" });
+    expect((await run(text.d)).method).toBe("new");
+    expect(find(text.sql, "FROM caphub_v2.entity_anchors a")[0].values[0]).toEqual(["url:example.net/two/thing", "url:example.net/three/thing"]);
+    expect(find(text.sql, "INSERT INTO caphub_v2.entity_anchors").map((q) => q.values[0])).toEqual(["github:acme/widget"]);
+
+    const url = deps("url");
+    expect((await run(url.d)).method).toBe("new");
+    expect(find(url.sql, "INSERT INTO caphub_v2.entity_anchors").map((q) => q.values[0])).toEqual(["url:example.com/a", "github:acme/widget"]);
+  });
+
+  it("video: identifies by URL anchor only, with no Gemini call on a hit", async () => {
+    const { d, calls } = deps("video", { anchorHits: { "url:youtube.com/watch?v=tYvu6IpSfiM": "ent_vid" } });
+    const out = await run(d);
+    expect(out).toEqual({ entityId: "ent_vid", itemId: "itm_1", method: "anchor" });
+    expect(calls).toEqual([]);
+  });
+
+  it("video: runs the owner pipeline's video extraction only on a miss", async () => {
+    const { d, calls } = deps("video");
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(calls).toEqual(["video", "search", "reason", "embedDocument"]);
+  });
+});

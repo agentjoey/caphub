@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import type { CapabilityType, DeepAnalysis, SummaryPoint } from "../analysis/card";
 import { loadScenarios } from "../analysis/scenarios";
 import type { InlineKeyboardMarkup, TelegramApi } from "./api";
+import { OWNER_MEMBER_ID } from "../members/members";
 import { TelegramError } from "./errors";
 import { formatDeepSummary, formatResult, type DecidedCardInput, type FailedCardInput, type FormatCardInput } from "./format";
 
@@ -180,8 +181,10 @@ async function selectCandidates(pool: Pool): Promise<Candidate[]> {
      WHERE cb.notified_at IS NULL AND cb.deleted_at IS NULL
        AND c.telegram_chat_id IS NOT NULL AND c.telegram_message_id IS NOT NULL
        AND lr.state IN ('done', 'failed')
+       AND c.member_id = $1
      ORDER BY cb.updated_at
-     LIMIT ${BATCH_SIZE}`
+     LIMIT ${BATCH_SIZE}`,
+    [OWNER_MEMBER_ID]
   );
   return rows;
 }
@@ -262,8 +265,10 @@ async function selectFailedCaptureRuns(pool: Pool): Promise<CaptureFailure[]> {
      WHERE c.telegram_chat_id IS NOT NULL AND c.telegram_message_id IS NOT NULL
        AND ar.kind = 'analysis' AND ar.state = 'failed' AND ar.notified_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM caphub_v2.capabilities k WHERE k.capture_id = c.id)
+       AND c.member_id = $1
      ORDER BY c.id, ar.created_at DESC
-     LIMIT ${BATCH_SIZE}`
+     LIMIT ${BATCH_SIZE}`,
+    [OWNER_MEMBER_ID]
   );
   return rows;
 }
@@ -313,8 +318,10 @@ async function selectDeepRuns(pool: Pool): Promise<DeepRun[]> {
      JOIN caphub_v2.capabilities cb ON cb.capture_id = ar.capture_id AND cb.deleted_at IS NULL
      JOIN caphub_v2.captures c ON c.id = ar.capture_id
      WHERE ar.kind = 'deep' AND ar.state IN ('done','failed') AND ar.notified_at IS NULL
+       AND c.member_id = $1
      ORDER BY ar.created_at
-     LIMIT ${BATCH_SIZE}`
+     LIMIT ${BATCH_SIZE}`,
+    [OWNER_MEMBER_ID]
   );
   return rows;
 }

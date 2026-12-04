@@ -11,9 +11,9 @@ import { createGeminiVideoCall } from "../providers/gemini-video";
 import { RunBudget } from "./budget";
 import { upsertCapability } from "./capabilities";
 import { extractionSchema, videoExtractionSchema, VIDEO_CLIP_SEC, type CapabilityType, type Extraction } from "./card";
-import { embedMaterialQuery } from "./material-embedding";
+import { embedMaterialDocument, embedMaterialQuery } from "./material-embedding";
 import { fetchYouTubeMeta } from "./material/youtube";
-import { prepareMaterial, type MaterialDeps } from "./material";
+import { prepareMaterial, type Material, type MaterialDeps } from "./material";
 import { collectPrompts } from "./prompt-locate";
 import { reasonPrompt, searchQuery, videoPrompt, visionPrompt } from "./prompts";
 import { cardSchemaFor, loadScenarios } from "./scenarios";
@@ -47,6 +47,11 @@ export interface PipelineDeps {
    * `createPipelineDeps` wires up here).
    */
   embedQuery: (text: string, signal: AbortSignal) => Promise<number[] | null>;
+  /**
+   * A document embedding for a brand-new shared entity (pilot path, lib/analysis/pilot.ts). Same
+   * contract as `embedQuery`: resolves to `null` on no key, provider error or timeout.
+   */
+  embedDocument?: (text: string, signal: AbortSignal) => Promise<number[] | null>;
 }
 
 export function createPipelineDeps(config: Config, pool: Pool, objects: ObjectStore, pipeline: Pipeline): PipelineDeps {
@@ -54,6 +59,7 @@ export function createPipelineDeps(config: Config, pool: Pool, objects: ObjectSt
   if (!minimaxApiKey) throw new Error("MINIMAX_API_KEY is required to run analysis");
   const minimax = createMiniMaxCall({ apiKey: minimaxApiKey });
   const embedQuery = (text: string, signal: AbortSignal) => embedMaterialQuery(geminiApiKey, text, signal);
+  const embedDocument = (text: string, signal: AbortSignal) => embedMaterialDocument(geminiApiKey, text, signal);
   const video = geminiApiKey ? createGeminiVideoCall({ apiKey: geminiApiKey, model: config.geminiVideoModel }) : undefined;
   const material: MaterialDeps = { youtubeApiKey };
   if (pipeline === "mixed") {
@@ -63,7 +69,7 @@ export function createPipelineDeps(config: Config, pool: Pool, objects: ObjectSt
       pool, objects, vision: minimax, video,
       search: createTavilySearch({ apiKey: tavilyApiKey }),
       reason: createDeepSeekCall({ apiKey: deepseekApiKey }),
-      material, threshold: config.verdictAutoThreshold, embedQuery
+      material, threshold: config.verdictAutoThreshold, embedQuery, embedDocument
     };
   }
   if (pipeline === "minimax_tavily") {
@@ -72,12 +78,12 @@ export function createPipelineDeps(config: Config, pool: Pool, objects: ObjectSt
       pool, objects, vision: minimax, video,
       search: createTavilySearch({ apiKey: tavilyApiKey }),
       reason: minimax,
-      material, threshold: config.verdictAutoThreshold, embedQuery
+      material, threshold: config.verdictAutoThreshold, embedQuery, embedDocument
     };
   }
   return {
     pool, objects, vision: minimax, video, search: createMiniMaxSearch({ apiKey: minimaxApiKey }), reason: minimax,
-    material, threshold: config.verdictAutoThreshold, embedQuery
+    material, threshold: config.verdictAutoThreshold, embedQuery, embedDocument
   };
 }
 
@@ -150,7 +156,7 @@ async function loadSimilar(
   return findSimilar(pool, seed, captureId);
 }
 
-async function runSearch(deps: PipelineDeps, runId: string, query: string, budget: RunBudget, signal: AbortSignal) {
+export async function runSearch(deps: PipelineDeps, runId: string, query: string, budget: RunBudget, signal: AbortSignal) {
   if (!query.trim()) return { sources: [] };
   budget.assertCanCall();
   budget.calls += 1;
@@ -180,10 +186,23 @@ async function runSearch(deps: PipelineDeps, runId: string, query: string, budge
   return out.value;
 }
 
-export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: AbortSignal): Promise<{ capabilityId: string; verdict: string }> {
-  const capture = (await deps.pool.query<{ kind: "image" | "text" | "url"; object_key: string | null; mime_type: string | null; text: string | null; url: string | null }>(
-    "SELECT kind, object_key, mime_type, text, url FROM caphub_v2.captures WHERE id = $1", [lease.captureId])).rows[0];
+export interface CaptureRow {
+  kind: "image" | "text" | "url"; object_key: string | null; mime_type: string | null; text: string | null; url: string | null;
+  member_id: string; dedupe_key: string;
+}
+
+/** The capture being analysed; throws a CAPTURE_NOT_FOUND-coded error when it is gone. */
+export async function loadCapture(pool: Pick<Pool, "query">, captureId: string): Promise<CaptureRow> {
+  const capture = (await pool.query<CaptureRow>(
+    "SELECT kind, object_key, mime_type, text, url, member_id, dedupe_key FROM caphub_v2.captures WHERE id = $1", [captureId])).rows[0];
   if (!capture) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
+  return capture;
+}
+
+/** Reads the capture's stored object (images only) and prepares the model-facing material. */
+export async function loadMaterial(
+  deps: Pick<PipelineDeps, "objects" | "material">, capture: CaptureRow, signal: AbortSignal
+): Promise<Material> {
   let bytes: Uint8Array | null = null;
   if (capture.kind === "image") {
     // schema CHECK guarantees captures.object_key is set for kind = 'image'.
@@ -194,18 +213,31 @@ export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: Abor
       throw Object.assign(new Error("OBJECT_UNAVAILABLE"), { code: "OBJECT_UNAVAILABLE", cause: error });
     }
   }
-  let material = await prepareMaterial({ kind: capture.kind, bytes: bytes ?? undefined, text: capture.text, url: capture.url }, deps.material, signal);
-  const budget = new RunBudget(material.kind === "video" ? VIDEO_BUDGET : undefined);
+  return prepareMaterial({ kind: capture.kind, bytes: bytes ?? undefined, text: capture.text, url: capture.url }, deps.material, signal);
+}
 
+/** The run budget for a material: videos get the roomier VIDEO_BUDGET. */
+export function budgetFor(material: Material): RunBudget {
+  return new RunBudget(material.kind === "video" ? VIDEO_BUDGET : undefined);
+}
+
+/**
+ * The vision step: Gemini video understanding for a video (after its YouTube metadata fetch),
+ * the vision model for an image, nothing for text/url. Returns the material (a video gains its
+ * `meta`), the extraction, and whether a video's content could not be read.
+ */
+export async function extractMaterial(
+  deps: Pick<PipelineDeps, "pool" | "vision" | "video" | "material">, runId: string, material: Material, budget: RunBudget, signal: AbortSignal
+): Promise<{ material: Material; extraction: Extraction | null; videoFailed: boolean }> {
   let extraction: Extraction | null = null;
-  // Forces the eventual verdict to pending (below) rather than running decideVerdict against a
-  // card built from metadata alone: a video whose content couldn't be read (no Gemini key, or
-  // the call itself failing) always needs a human look, never an auto-keep/auto-discard.
+  // Forces the eventual verdict to pending (see runPipeline) rather than running decideVerdict
+  // against a card built from metadata alone: a video whose content couldn't be read (no Gemini
+  // key, or the call itself failing) always needs a human look, never an auto-keep/auto-discard.
   let videoFailed = false;
   if (material.kind === "video") {
     const started = Date.now();
     const meta = await fetchYouTubeMeta(material.videoId, deps.material.youtubeApiKey, deps.material.fetch, signal);
-    await recordStep(deps.pool, { runId: lease.runId, step: "fetch", provider: "youtube", model: "data-api-v3", attempt: 1, durationMs: Date.now() - started, ok: meta !== null, output: meta });
+    await recordStep(deps.pool, { runId, step: "fetch", provider: "youtube", model: "data-api-v3", attempt: 1, durationMs: Date.now() - started, ok: meta !== null, output: meta });
     material = { ...material, meta };
     // "known duration over the clip length" only -- an unknown duration (null, unparseable, or
     // 0 for a live stream) must not claim in the prompt that only the first 90 minutes were
@@ -220,7 +252,7 @@ export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: Abor
     } else {
       try {
         extraction = await runStructured({
-          pool: deps.pool, runId: lease.runId, step: "vision", call: deps.video,
+          pool: deps.pool, runId, step: "vision", call: deps.video,
           prompt: videoPrompt(meta, knownOverClip), video: { url: material.url, ...(shouldClipRequest ? { endOffsetSec: VIDEO_CLIP_SEC } : {}) },
           schemaName: "video_extraction", schema: videoExtractionSchema, budget, timeoutMs: TIMEOUTS.video, signal
         });
@@ -233,11 +265,19 @@ export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: Abor
     }
   } else if (material.kind === "image") {
     extraction = await runStructured({
-      pool: deps.pool, runId: lease.runId, step: "vision", call: deps.vision,
+      pool: deps.pool, runId, step: "vision", call: deps.vision,
       prompt: visionPrompt(material.ocrText), images: [{ data: material.png, mediaType: "image/png" }],
       schemaName: "extraction", schema: extractionSchema, budget, timeoutMs: TIMEOUTS.vision, signal
     });
   }
+  return { material, extraction, videoFailed };
+}
+
+export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: AbortSignal): Promise<{ capabilityId: string; verdict: string }> {
+  const capture = await loadCapture(deps.pool, lease.captureId);
+  const prepared = await loadMaterial(deps, capture, signal);
+  const budget = budgetFor(prepared);
+  const { material, extraction, videoFailed } = await extractMaterial(deps, lease.runId, prepared, budget, signal);
 
   const search = await runSearch(deps, lease.runId, searchQuery(extraction, material), budget, signal);
   const similarSeed = extraction?.what ?? (material.kind === "text" ? material.text

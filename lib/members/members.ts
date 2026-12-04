@@ -9,13 +9,13 @@ export type Member = {
   displayName: string | null;
   role: "owner" | "pilot";
   status: "active" | "blocked";
-  registeredAt: string;
-  consentAt: string | null;
+  registeredAt: Date;
+  consentAt: Date | null;
 };
 
 type MemberRow = {
   id: string; telegram_user_id: string | null; display_name: string | null;
-  role: "owner" | "pilot"; status: "active" | "blocked"; registered_at: string; consent_at: string | null;
+  role: "owner" | "pilot"; status: "active" | "blocked"; registered_at: Date; consent_at: Date | null;
 };
 
 const COLUMNS = "id, telegram_user_id, display_name, role, status, registered_at, consent_at";

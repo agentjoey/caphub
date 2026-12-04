@@ -1,9 +1,10 @@
 import type { Pool } from "pg";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Config } from "../config";
 import type { Lease } from "../queue/runs";
 import type { ObjectStore } from "../storage/s3";
-import { buildWorkerPipelines, selectPipelineDeps } from "./pipelines";
+import type { PipelineDeps } from "../analysis/pipeline";
+import { buildWorkerPipelines, runAnalysisLease, selectPipelineDeps } from "./pipelines";
 import { runTick } from "./tick";
 
 function config(tavilyApiKey?: string): Config {
@@ -15,6 +16,8 @@ function config(tavilyApiKey?: string): Config {
     access: { aud: "aud", teamDomain: "team" },
     pipeline: "minimax",
     verdictAutoThreshold: 0.8,
+    entityMatchDocThreshold: 0.96,
+    entityMatchQueryThreshold: null,
     analysisEnabled: true,
     retentionEnabled: true,
     geminiVideoModel: "gemini-3.8-flash"
@@ -70,5 +73,40 @@ describe("a lease whose pipeline has no deps", () => {
     };
     await runTick({ queue, run, clock: () => new Date(), ownerToken: () => "t" }, new AbortController().signal);
     expect(finished).toEqual([{ state: "failed", errorCode: "PIPELINE_UNAVAILABLE", errorMessage: "no pipeline deps available for 'mixed'" }]);
+  });
+});
+
+describe("runAnalysisLease", () => {
+  const lease: Lease = { runId: "run_1", captureId: "cap_1", pipeline: "mixed", ownerToken: "t" };
+  const signal = new AbortController().signal;
+  function depsFor(memberId: string | null) {
+    const queries: Array<{ text: string; values: unknown[] }> = [];
+    const d = {
+      pool: { query: async (text: string, values: unknown[]) => { queries.push({ text, values }); return { rows: memberId ? [{ member_id: memberId }] : [] }; } }
+    } as unknown as PipelineDeps;
+    const runners = { owner: vi.fn(async () => ({ capabilityId: "cab_1", verdict: "keep" })), pilot: vi.fn(async () => ({ entityId: "ent_1", itemId: "itm_1", method: "new" as const })) };
+    return { d, queries, runners };
+  }
+
+  it("runs the owner's captures through runPipeline unchanged", async () => {
+    const { d, queries, runners } = depsFor("mem_owner");
+    await expect(runAnalysisLease(d, lease, signal, 0.8, runners)).resolves.toEqual({ capabilityId: "cab_1", verdict: "keep" });
+    expect(queries[0].values).toEqual(["cap_1"]);
+    expect(runners.owner).toHaveBeenCalledWith(d, lease, signal);
+    expect(runners.pilot).not.toHaveBeenCalled();
+  });
+
+  it("runs a pilot member's captures through runPilotPipeline with the query threshold", async () => {
+    const { d, runners } = depsFor("mem_pilot");
+    await runAnalysisLease(d, lease, signal, null, runners);
+    expect(runners.owner).not.toHaveBeenCalled();
+    expect(runners.pilot).toHaveBeenCalledWith({ ...d, queryThreshold: null }, lease, signal);
+  });
+
+  it("fails with CAPTURE_NOT_FOUND when the capture is gone", async () => {
+    const { d, runners } = depsFor(null);
+    await expect(runAnalysisLease(d, lease, signal, null, runners)).rejects.toMatchObject({ code: "CAPTURE_NOT_FOUND" });
+    expect(runners.owner).not.toHaveBeenCalled();
+    expect(runners.pilot).not.toHaveBeenCalled();
   });
 });

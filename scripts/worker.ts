@@ -4,13 +4,12 @@ import type { Server } from "node:http";
 import type { Pool } from "pg";
 import { createDeepAnalysisDeps, runDeepAnalysis } from "../lib/analysis/deep";
 import { createEnrichDeps, runEnrichment } from "../lib/analysis/enrich";
-import { runPipeline } from "../lib/analysis/pipeline";
 import { loadConfig, type WorkerConfig } from "../lib/config";
 import { createPool } from "../lib/db/pool";
 import { ensureOwnerTelegramId } from "../lib/members/members";
 import { createDeepSeekCall } from "../lib/providers/deepseek";
 import { createGeminiEmbed } from "../lib/providers/gemini-embed";
-import { purgeDeletedCapabilities, sweepRetention } from "../lib/retention/retention";
+import { purgeDeletedCapabilities, purgeOrphanEntities, sweepRetention } from "../lib/retention/retention";
 import type { Lease, RunKind, RunOutcome } from "../lib/queue/runs";
 import { RunQueue } from "../lib/queue/runs";
 import { createObjectStore, type ObjectStore } from "../lib/storage/s3";
@@ -22,8 +21,8 @@ import { runTelegramTick, type TelegramLoopDeps } from "../lib/telegram/loop";
 import { runNotifyTick, type NotifyTickDeps } from "../lib/telegram/notify";
 import type { SearchDeps } from "../lib/telegram/search";
 import { EmbedBackoff } from "../lib/worker/embed-backoff";
-import { runEmbedTick } from "../lib/worker/embeddings";
-import { buildWorkerPipelines, selectPipelineDeps } from "../lib/worker/pipelines";
+import { runEmbedTick, runEntityLinkTick } from "../lib/worker/embeddings";
+import { buildWorkerPipelines, runAnalysisLease, selectPipelineDeps } from "../lib/worker/pipelines";
 import { runReviewTick } from "../lib/worker/reviews";
 import { runTick } from "../lib/worker/tick";
 import { IdleTracker, idlePolicyFromEnv } from "../lib/worker/idle";
@@ -216,7 +215,12 @@ async function main() {
     if (config.telegram.enabled) {
       if (mode === "daemon") {
         const wiring = buildTelegramWiring(config, pool, objects, log);
-        await ensureOwnerTelegramId(pool, config.telegram.ownerChatId!);
+        try {
+          await ensureOwnerTelegramId(pool, config.telegram.ownerChatId!);
+        } catch (e) {
+          // Binding the owner's Telegram id is best-effort; a failure must not stop the worker.
+          log({ telegram: "ensureOwnerTelegramId failed", error: e instanceof Error ? e.message : String(e) });
+        }
         // M3.7 controller ruling: once Telegram is actually wired up (daemon mode, same gate as
         // the poll loop/notify tick above), enrichment edits the card's already-sent message in
         // place with its freshly enriched render — see lib/analysis/enrich.ts's
@@ -279,6 +283,7 @@ async function main() {
             log({ retention: r.length ? r : "nothing due" });
             const purged = await purgeDeletedCapabilities(pool, new Date());
             log({ purgedCapabilities: purged });
+            log({ purgedEntities: await purgeOrphanEntities(pool) });
           })
           .catch((e) => { log({ retentionError: e instanceof Error ? e.message : String(e) }); })
           .finally(() => { retentionSweep = undefined; });
@@ -290,7 +295,7 @@ async function main() {
             run: (lease, signal) => {
               const deps = selectPipelineDeps(pipelines, lease.pipeline);
               if (!deps) throw Object.assign(new Error(`no pipeline deps available for '${lease.pipeline}'`), { code: "PIPELINE_UNAVAILABLE" });
-              return runPipeline(deps, lease, signal);
+              return runAnalysisLease(deps, lease, signal, config.entityMatchQueryThreshold);
             },
             clock: () => new Date(),
             ownerToken: randomUUID,
@@ -355,9 +360,11 @@ async function main() {
               if (embedBackoff.shouldSkip()) {
                 log({ embedTick: "skipped-backoff" });
                 embedRetryPending = true;
+                // Linking owner cards to entities needs no embed provider: keep it going.
+                await runEntityLinkTick({ pool, docThreshold: config.entityMatchDocThreshold, log });
               } else {
                 try {
-                  const embedState = await runEmbedTick({ pool, embed: embedCall, log }, controller.signal);
+                  const embedState = await runEmbedTick({ pool, embed: embedCall, docThreshold: config.entityMatchDocThreshold, log }, controller.signal);
                   if (embedState !== "idle") log({ embedTick: embedState });
                   if (embedState === "embedded") busy = true;
                   embedRetryPending = embedState === "error";

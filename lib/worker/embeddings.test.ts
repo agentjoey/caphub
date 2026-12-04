@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runEmbedTick } from "./embeddings";
+import { runEmbedTick, runEntityLinkTick } from "./embeddings";
 
 function fakePool(selectRows: Array<Record<string, unknown>>, updateRowCounts: number[] = []) {
   const calls: Array<{ text: string; values: unknown[] }> = [];
@@ -184,6 +184,16 @@ describe("runEmbedTick", () => {
     expect(logs).toContainEqual({ embed: "done", written: 1, skipped: 1 });
   });
 
+  it("still links owner cards to entities when the embed call fails (linking needs no provider)", async () => {
+    const rows = [{ id: "cab_1", title: "T1", summary: "S1", summary_points: [], tags: [], updated_at: updatedAt, label_zh: [], label_en: [] }];
+    const { pool, calls } = fakePool(rows);
+    const embed = { embed: async () => { throw Object.assign(new Error("down"), { code: "UNAVAILABLE" }); } };
+    const logs: Record<string, unknown>[] = [];
+    expect(await runEmbedTick({ pool, embed, docThreshold: 0.96, log: (o) => logs.push(o) }, new AbortController().signal)).toBe("error");
+    expect(calls.some((c) => c.text.includes("embedding::text AS embedding_text"))).toBe(true);
+    expect(logs[0]).toEqual({ embed: "failed", code: "UNAVAILABLE" });
+  });
+
   it("still returns 'error' without a per-row fallback for a transient batch failure (e.g. TIMEOUT)", async () => {
     const rows = [{ id: "cab_1", title: "T1", summary: "S1", summary_points: [], tags: [], updated_at: updatedAt, label_zh: [], label_en: [] }];
     const { pool } = fakePool(rows);
@@ -201,5 +211,34 @@ describe("runEmbedTick", () => {
     const logs: Record<string, unknown>[] = [];
     await runEmbedTick({ pool, embed, log: (o) => logs.push(o) }, new AbortController().signal);
     expect(JSON.stringify(logs)).not.toMatch(/SECRET TITLE/);
+  });
+
+  it("syncs a linked entity after re-embedding and runs owner linking with the threshold", async () => {
+    const rows = [{ id: "cab_1", entity_id: "ent_1", title: "T1", summary: "S1", summary_points: [], tags: [], updated_at: updatedAt, label_zh: [], label_en: [] }];
+    const { pool, calls } = fakePool(rows, [1]);
+    const embed = { embed: async (texts: string[]) => texts.map(() => Array(768).fill(0.1)) };
+    const logs: Record<string, unknown>[] = [];
+    expect(await runEmbedTick({ pool, embed, docThreshold: 0.96, log: (o) => logs.push(o) }, new AbortController().signal)).toBe("embedded");
+    expect(calls.some((c) => c.text.includes("verdict = 'keep'") && c.values[0] === "ent_1")).toBe(true);
+    // fakePool has no connect(), so linking fails; the tick must still log it and return normally.
+    expect(logs.some((l) => l.entityLink === "failed" || l.linkOwner === "failed" || l.entityLink === "done")).toBe(true);
+  });
+});
+
+describe("runEntityLinkTick", () => {
+  it("does nothing without a doc threshold", async () => {
+    const { pool, calls } = fakePool([]);
+    await runEntityLinkTick({ pool });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("links with the threshold and only logs failures", async () => {
+    const rows = [{ id: "cab_1", title: "T", type: "tool", summary: null, summary_points: [], playbook: null, prompts: null, source_url: null, source_facts: null, capture_id: null, embedding_text: "[0.1]" }];
+    const { pool, calls } = fakePool(rows);
+    const logs: Record<string, unknown>[] = [];
+    // fakePool has no connect(), so the per-card transaction fails; that must only be logged.
+    await expect(runEntityLinkTick({ pool, docThreshold: 0.96, log: (o) => logs.push(o) })).resolves.toBeUndefined();
+    expect(calls[0].text).toContain("embedding::text AS embedding_text");
+    expect(logs.length).toBeGreaterThan(0);
   });
 });

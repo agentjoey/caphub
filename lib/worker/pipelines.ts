@@ -1,6 +1,9 @@
 import type { Pool } from "pg";
-import { createPipelineDeps, type PipelineDeps } from "../analysis/pipeline";
+import { runPilotPipeline } from "../analysis/pilot";
+import { createPipelineDeps, runPipeline, type PipelineDeps } from "../analysis/pipeline";
 import type { Config, Pipeline } from "../config";
+import { OWNER_MEMBER_ID } from "../members/members";
+import type { Lease } from "../queue/runs";
 import type { ObjectStore } from "../storage/s3";
 
 export interface WorkerPipelines {
@@ -27,4 +30,19 @@ export function selectPipelineDeps(pipelines: WorkerPipelines, pipeline: Pipelin
   if (pipeline === "mixed") return pipelines.mixed;
   if (pipeline === "minimax_tavily") return pipelines.minimax_tavily;
   return pipelines.minimax;
+}
+
+/**
+ * Routes an analysis lease by the capture's member: the owner's captures run the existing
+ * `runPipeline` unchanged; a pilot member's run `runPilotPipeline` (A1-2). `runners` is a test seam.
+ */
+export async function runAnalysisLease(
+  deps: PipelineDeps, lease: Lease, signal: AbortSignal, queryThreshold: number | null,
+  runners: { owner: typeof runPipeline; pilot: typeof runPilotPipeline } = { owner: runPipeline, pilot: runPilotPipeline }
+): Promise<unknown> {
+  const row = (await deps.pool.query<{ member_id: string }>(
+    "SELECT member_id FROM caphub_v2.captures WHERE id = $1", [lease.captureId])).rows[0];
+  if (!row) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
+  if (row.member_id === OWNER_MEMBER_ID) return runners.owner(deps, lease, signal);
+  return runners.pilot({ ...deps, queryThreshold }, lease, signal);
 }

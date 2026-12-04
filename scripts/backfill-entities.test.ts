@@ -70,6 +70,10 @@ describe("runBackfill", () => {
     expect(texts.filter((t) => t.includes("INSERT INTO caphub_v2.entities"))).toHaveLength(1);
     const links = params.filter((p, i) => texts[i].includes("SET entity_id = $2"));
     expect(links.filter((p) => p[1] === "ent_old").map((p) => p[0])).toEqual(["cab_1", "cab_2"]);
+    // Anchors go through attachAnchors: taken over from a non-live entity, never from a live one.
+    const anchorWrites = texts.map((t, i) => ({ t, p: params[i] })).filter((w) => w.t.includes("INSERT INTO caphub_v2.entity_anchors"));
+    expect(anchorWrites.map((w) => w.p)).toEqual([["github:x/y", "ent_old"]]);
+    expect(anchorWrites[0].t).toContain("ON CONFLICT (anchor) DO UPDATE SET entity_id = excluded.entity_id");
   });
 
   it("joins the entity of an already-linked superseded_by target", async () => {

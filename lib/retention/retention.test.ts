@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { purgeDeletedCapabilities, sweepRetention } from "./retention";
+import { purgeDeletedCapabilities, purgeOrphanEntities, sweepRetention } from "./retention";
 
 describe("sweepRetention", () => {
   it("dry-run reports eligible without deleting", async () => {
@@ -89,5 +89,15 @@ describe("sweepRetention", () => {
     const pool = { query: async (t: string) => { calls.push(t); return { rows: [], rowCount: 2 }; } } as never;
     expect(await purgeDeletedCapabilities(pool, new Date("2026-10-20T00:00:00Z"))).toBe(2);
     expect(calls[0]).toMatch(/DELETE FROM caphub_v2\.capabilities WHERE deleted_at <= \$1::timestamptz - interval '30 days'/);
+  });
+  it("deletes only entities with no capabilities and no member_items reference", async () => {
+    const calls: string[] = [];
+    const pool = { query: async (t: string) => { calls.push(t); return { rows: [], rowCount: 3 }; } } as never;
+    expect(await purgeOrphanEntities(pool)).toBe(3);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatch(/DELETE FROM caphub_v2\.entities e/);
+    expect(calls[0]).toMatch(/NOT EXISTS \(SELECT 1 FROM caphub_v2\.capabilities c WHERE c\.entity_id = e\.id\)/);
+    expect(calls[0]).toMatch(/NOT EXISTS \(SELECT 1 FROM caphub_v2\.member_items m WHERE m\.entity_id = e\.id\)/);
+    expect(calls[0]).not.toMatch(/deleted_at/);
   });
 });

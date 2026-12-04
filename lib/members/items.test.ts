@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deleteMemberItem, getMemberItem, listMemberItems, saveMemberItem, searchMemberItems } from "./items";
 
-const ITEM = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: "2026-12-04", title: "T", type: "skill", card: {} };
+const ITEM = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: new Date("2026-12-04"), title: "T", type: "skill", card: {} };
 
 function recorder(rowCount = 1) {
   const calls: Array<{ text: string; values: unknown[] }> = [];
@@ -15,7 +15,7 @@ function recorder(rowCount = 1) {
 }
 
 const runAll: Array<[string, (pool: never) => Promise<unknown>]> = [
-  ["saveMemberItem", (p) => saveMemberItem(p, "mem_x", { entityId: "ent_1", captureId: "cap_1" })],
+  ["saveMemberItem", (p) => saveMemberItem(p, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" })],
   ["listMemberItems", (p) => listMemberItems(p, "mem_x")],
   ["searchMemberItems", (p) => searchMemberItems(p, "mem_x", "agent")],
   ["getMemberItem", (p) => getMemberItem(p, "mem_x", "itm_1")],
@@ -61,7 +61,31 @@ describe("member items isolation", () => {
 
   it("saveMemberItem returns the active item for the entity", async () => {
     const { pool } = recorder();
-    expect(await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1" })).toEqual(ITEM);
+    expect(await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "exact", score: 1 })).toEqual(ITEM);
+  });
+
+  it("saveMemberItem checks capture ownership, restores a deleted item and records the match", async () => {
+    const { pool, calls } = recorder();
+    await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "vector", score: 0.97 });
+    const [insert, select] = calls;
+    expect(insert.text).toMatch(/EXISTS \(SELECT 1 FROM caphub_v2\.captures WHERE id = \$4 AND member_id = \$1\)/);
+    expect(insert.text).toMatch(/ON CONFLICT \(capture_id\) DO UPDATE/);
+    expect(insert.text).toMatch(/deleted_at = NULL/);
+    expect(insert.text).toMatch(/WHERE member_items\.member_id = excluded\.member_id/);
+    expect(insert.text).toMatch(/capture_id <> \$4/);
+    expect(insert.values).toEqual(["mem_x", expect.stringMatching(/^itm_/), "ent_1", "cap_1", "vector", 0.97]);
+    expect(select.text).toMatch(/EXISTS \(SELECT 1 FROM caphub_v2\.captures WHERE id = \$3 AND member_id = \$1\)/);
+  });
+
+  it("saveMemberItem returns null when the capture is not this member's", async () => {
+    const pool = { query: async () => ({ rows: [], rowCount: 0 }) } as never;
+    expect(await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_other", method: "new" })).toBeNull();
+  });
+
+  it("saveMemberItem defaults a missing score to null", async () => {
+    const { pool, calls } = recorder();
+    await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" });
+    expect(calls[0].values[5]).toBeNull();
   });
 
   it("deleteMemberItem conditions on id and member_id; false when nothing matched", async () => {

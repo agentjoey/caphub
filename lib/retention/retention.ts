@@ -59,3 +59,17 @@ export async function purgeDeletedCapabilities(pool: Pick<Pool, "query">, now: D
     "DELETE FROM caphub_v2.capabilities WHERE deleted_at <= $1::timestamptz - interval '30 days'", [now.toISOString()]);
   return r.rowCount ?? 0;
 }
+
+/**
+ * Hard-deletes entities that nothing references any more: no owner card (live or deleted) and
+ * no member item (live or deleted). capabilities.entity_id and member_items.entity_id carry no
+ * cascade, so an entity with any reference is left alone; entity_anchors and verification_events
+ * go with the entity via ON DELETE CASCADE.
+ */
+export async function purgeOrphanEntities(pool: Pick<Pool, "query">): Promise<number> {
+  const r = await pool.query(
+    `DELETE FROM caphub_v2.entities e
+     WHERE NOT EXISTS (SELECT 1 FROM caphub_v2.capabilities c WHERE c.entity_id = e.id)
+       AND NOT EXISTS (SELECT 1 FROM caphub_v2.member_items m WHERE m.entity_id = e.id)`);
+  return r.rowCount ?? 0;
+}

@@ -21,12 +21,16 @@ const objects = {
 } as never;
 
 describe("submitCapture", () => {
-  it("rejects non-owner captures until the pilot pipeline is wired (AJ-1636)", async () => {
+  it("inserts and enqueues a pilot member's capture like any other (AJ-1636)", async () => {
     const { pool, queries } = fakePool(null);
-    await expect(
-      submitCapture({ pool, objects, pipeline: "minimax" }, { source: "telegram", kind: "text", text: "hi", memberId: "mem_pilot" })
-    ).rejects.toThrow("non-owner captures are not wired yet (AJ-1636)");
-    expect(queries).toEqual([]);
+    const out = await submitCapture({ pool, objects, pipeline: "minimax" }, { source: "telegram", kind: "text", text: "hi", memberId: "mem_pilot" });
+    expect(out.duplicate).toBe(false);
+    expect(out.runId).toMatch(/^run_/);
+    const dedupe = queries.find((q) => q.text.startsWith("SELECT id FROM caphub_v2.captures"))!;
+    expect(dedupe.values[1]).toBe("mem_pilot");
+    const insert = queries.find((q) => q.text.startsWith("INSERT INTO caphub_v2.captures"))!;
+    expect(insert.values[11]).toBe("mem_pilot");
+    expect(queries.some((q) => q.text.startsWith("INSERT INTO caphub_v2.analysis_runs"))).toBe(true);
   });
   it("inserts capture and queued run for new text", async () => {
     const { pool, queries } = fakePool(null);
@@ -148,9 +152,12 @@ describe("listRecentCaptures", () => {
       title: "Some capability", verdict: "keep", deleted: false
     };
     let queryText = "";
-    const pool = { query: async (text: string) => { queryText = text; return { rows: [row] }; } } as never;
+    let queryValues: unknown[] = [];
+    const pool = { query: async (text: string, values: unknown[]) => { queryText = text; queryValues = values; return { rows: [row] }; } } as never;
     const out = await listRecentCaptures(pool, 20);
     expect(out).toEqual([row]);
+    expect(queryText).toContain("WHERE c.member_id = $2");
+    expect(queryValues).toEqual([20, "mem_owner"]);
     expect(queryText).toContain('c.object_key AS "objectKey"');
     expect(queryText).toContain('c.thumb_key AS "thumbKey"');
     expect(queryText).toContain('left(c.text, 140) AS text');
