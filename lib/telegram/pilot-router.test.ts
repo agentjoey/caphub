@@ -137,6 +137,13 @@ describe("pilot callback data", () => {
     expect(decodePilotCallback(undefined as unknown as string)).toBeNull();
   });
 
+  it("does not match inherited Object.prototype keys", () => {
+    for (const code of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(decodePilotCallback(`${code}|x`)).toBeNull();
+      expect(classifyPilotUpdate(cb(`${code}|x`))).toEqual({ kind: "ignored", reason: "bad-callback" });
+    }
+  });
+
   it("encode throws on caller bugs", () => {
     expect(() => encodePilotCallback("delete")).toThrow();
     expect(() => encodePilotCallback("delete", "a|b")).toThrow();

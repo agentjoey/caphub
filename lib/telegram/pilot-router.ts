@@ -132,7 +132,10 @@ export function classifyPilotUpdate(update: unknown): PilotUpdate {
 }
 
 const ACTION_TO_CODE: Record<PilotAction, string> = { register: "pr", delete: "pd", reject: "pn" };
-const CODE_TO_ACTION: Record<string, PilotAction> = { pd: "delete", pn: "reject" };
+const CODE_TO_ACTION = new Map<string, PilotAction>([
+  ["pd", "delete"],
+  ["pn", "reject"]
+]);
 
 function byteLength(s: string): number {
   return new TextEncoder().encode(s).length;
@@ -163,7 +166,7 @@ export function decodePilotCallback(data: string): { action: PilotAction; itemId
 
   const parts = data.split("|");
   if (parts.length !== 2) return null;
-  const action = CODE_TO_ACTION[parts[0]];
+  const action = CODE_TO_ACTION.get(parts[0]);
   if (!action || !parts[1]) return null;
   return { action, itemId: parts[1] };
 }
