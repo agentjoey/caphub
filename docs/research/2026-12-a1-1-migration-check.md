@@ -45,3 +45,13 @@ dry-run 时人工核对了所有多卡分组，发现 1 处误合：两张不同
 2. 运行 `npx tsx scripts/backfill-entities.ts`，先 dry-run，确认后再加 `--apply`；
 3. 合并 PR；
 4. 自动部署完成后，确认 worker 启动日志正常。
+
+## 生产执行记录（2026-12-04）
+
+Owner 确认后执行。数据库只有一个分支 `br-shiny-mode-b3z6ezub`，Owner 认定按 staging 处理。
+
+1. 迁移 017：执行后保留卡片 171、投递记录 204，全部归 `mem_owner`，应用角色可写新表。
+2. 回填：用临时角色 `tmp_backfill_aj1635`（只读，另加 `capabilities.entity_id` 的 UPDATE 和 `entities`、`entity_anchors` 的 INSERT/UPDATE）运行，用完已删除。
+   - dry-run：187 组，其中 16 个多卡组，与临时分支一致。
+   - `--apply` 后：档案 187，未关联卡片 0，空档案 0，缺 embedding 0。保留卡片 171、投递记录 204 不变。
+   - 锚点 207 个，55 份档案无锚点。比上文的 210 / 53 少，是因为上文写于最后两轮锚点修复（`bd83618`）之前。多出的 2 份无锚点档案来自新规则：带 `?lang=` 的帮助页、GitHub 组织主页。另有 3 份是抖音首页或平台子域。
