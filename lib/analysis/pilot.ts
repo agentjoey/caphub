@@ -118,7 +118,14 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
         console.warn(`pilot: query embedding threw, skipping vector match (${error instanceof Error ? error.message : String(error)})`);
       }
       if (embedding) {
-        const v = await matchVector(deps.pool, embedding, deps.queryThreshold, { excludeEntityIds });
+        // A failed lookup is treated as no hit, like the post-analysis check below: the run goes
+        // on to the full analysis rather than failing after spending quota.
+        let v: { entityId: string; score: number } | null = null;
+        try {
+          v = await matchVector(deps.pool, embedding, deps.queryThreshold, { excludeEntityIds });
+        } catch (error) {
+          console.warn(`pilot: pre-analysis vector match failed, treating as no hit (${error instanceof Error ? error.message : String(error)})`);
+        }
         if (v) hit = { entityId: v.entityId, method: "vector", score: v.score };
       }
     }

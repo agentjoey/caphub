@@ -28,10 +28,11 @@ export function isMessageNotModified(error: unknown): boolean {
 /**
  * True for a 400 Telegram rejects as malformed HTML (e.g. "Bad Request: can't parse entities:
  * Unsupported start tag …") — a formatting bug in *our* rendering, not evidence the chat/message
- * is gone. This must never be treated as {@link isPermanentClientError} (which would retire the
- * card as if it had been delivered): the card should stay pending and get a fresh chance once
- * the formatting bug producing it is fixed, or once `format.ts`'s own shrinking (which should
- * make this unreachable in practice) avoids it entirely.
+ * is gone. Callers check it before {@link isPermanentClientError} (which would retire the card
+ * as undeliverable) and handle it themselves: the owner push leaves the card
+ * pending, to get a fresh chance once the formatting bug is fixed (`format.ts`'s own shrinking
+ * should make this unreachable in practice); the pilot push sends a plain-text failure message
+ * once instead and retires the run, so it cannot be re-selected every tick.
  */
 export function isEntityParseError(error: unknown): error is TelegramError {
   if (!(error instanceof TelegramError) || error.code !== 400) return false;

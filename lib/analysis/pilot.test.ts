@@ -238,6 +238,19 @@ describe("runPilotPipeline", () => {
     expect(sql.filter((q) => q.text === "BEGIN")).toHaveLength(1);
   });
 
+  it("a failing pre-analysis vector match only warns and falls through to the full analysis", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { d, calls, sql } = deps("text", {
+      text: "a note about some tool", queryThreshold: 0.8, vectorThrows: (values) => values[0] === "[0.1,0.2]"
+    });
+    const out = await run(d);
+    expect(out.method).toBe("new");
+    expect(calls).toEqual(["embedQuery", "search", "reason", "embedDocument"]);
+    expect(find(sql, "1 - (e.embedding <=> $1::vector)").map((q) => q.values[0])).toEqual(["[0.1,0.2]", "[0.3,0.4]"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("pre-analysis vector match failed"));
+    warn.mockRestore();
+  });
+
   it("does not call embedQuery when the query threshold is null", async () => {
     const { d, calls } = deps("text", { text: "a note about some tool", queryThreshold: null });
     const out = await run(d);
