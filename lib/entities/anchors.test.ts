@@ -15,6 +15,15 @@ describe("normalizeAnchorUrl", () => {
     expect(normalizeAnchorUrl("https://www.Example.com/tools/x/?utm=1#a")).toBe("url:example.com/tools/x");
   });
 
+  it("keeps the YouTube video id and drops other query parameters", () => {
+    expect(normalizeAnchorUrl("https://www.youtube.com/watch?v=abc123&t=42s")).toBe("url:youtube.com/watch?v=abc123");
+    expect(normalizeAnchorUrl("https://m.youtube.com/watch?v=abc123")).toBe("url:youtube.com/watch?v=abc123");
+    expect(normalizeAnchorUrl("https://youtu.be/abc123?si=x")).toBe("url:youtube.com/watch?v=abc123");
+    expect(normalizeAnchorUrl("https://www.youtube.com/watch?v=OTHER")).not.toBe(
+      normalizeAnchorUrl("https://www.youtube.com/watch?v=abc123"),
+    );
+  });
+
   it("returns null for unparseable input", () => {
     expect(normalizeAnchorUrl("not a url")).toBeNull();
   });

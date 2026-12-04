@@ -37,6 +37,15 @@ export function normalizeAnchorUrl(raw: string): string | null {
     if (id) return `appstore:${id[1]}`;
   }
 
+  // YouTube: the video id lives in the query (or in the youtu.be path), so keep it.
+  if (host === "youtu.be" && segments.length >= 1) {
+    return `url:youtube.com/watch?v=${segments[0]}`;
+  }
+  if (host === "youtube.com" || host === "m.youtube.com") {
+    const v = parsed.searchParams.get("v");
+    if (parsed.pathname === "/watch" && v) return `url:youtube.com/watch?v=${v}`;
+  }
+
   const path = parsed.pathname.replace(/\/+$/, "");
   return `url:${host}${path}`;
 }
