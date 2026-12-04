@@ -159,7 +159,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
       if (publicCard) {
         await db.query(
           "UPDATE caphub_v2.entities SET card = jsonb_set(card, '{public_card}', $2::jsonb), updated_at = now() WHERE id = $1 AND NOT (card ? 'public_card')",
-          [found.entityId, JSON.stringify(publicCard)]
+          [found.entityId, jsonStringifyStripNul(publicCard)]
         );
       }
       return attach(db, found.entityId, found.method, found.score);
