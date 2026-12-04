@@ -180,7 +180,19 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   });
   // R5: a capture that has nothing to do with AI is dropped before any embedding or write, so
   // it leaves no entity, item or verification event. The run itself still counts toward the quota.
-  if (!card.ai_related) throw Object.assign(new Error("NOT_AI_RELATED"), { code: "NOT_AI_RELATED" });
+  if (!card.ai_related) {
+    // A forced re-run is the member rejecting an entity: the reply says nothing is saved, so the
+    // item that still points at the rejected entity goes too. A plain non-AI run writes nothing.
+    if (forceNew) {
+      await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
+        await db.query(
+          "UPDATE caphub_v2.member_items SET deleted_at = now() WHERE capture_id = $1 AND member_id = $2 AND deleted_at IS NULL",
+          [lease.captureId, capture.member_id]
+        );
+      });
+    }
+    throw Object.assign(new Error("NOT_AI_RELATED"), { code: "NOT_AI_RELATED" });
+  }
   const found = collectPrompts({ material, extraction, locators: card.prompt_locators });
 
   const content: EntityContent = {

@@ -265,6 +265,19 @@ describe("runPilotPipeline", () => {
     expect(sql.some((q) => q.text === "BEGIN")).toBe(false);
   });
 
+  it("forced re-run that is not AI related: soft-deletes the member's item for this capture, then fails with NOT_AI_RELATED", async () => {
+    const { d, calls, sql } = deps("image", { forceNew: true, rejectEntityId: "ent_old", queryThreshold: 0.8, reasonCard: { ...card, ai_related: false } });
+    await withPng(d);
+    await expect(run(d)).rejects.toMatchObject({ code: "NOT_AI_RELATED" });
+    expect(calls).toEqual(["vision", "search", "reason"]);
+    const del = find(sql, "UPDATE caphub_v2.member_items SET deleted_at = now()");
+    expect(del).toHaveLength(1);
+    expect(del[0].values).toEqual([LEASE.captureId, "mem_p"]);
+    for (const table of ["entities", "entity_anchors", "member_items", "verification_events"]) {
+      expect(find(sql, `INSERT INTO caphub_v2.${table}`)).toEqual([]);
+    }
+  });
+
   it("a failing pre-analysis vector match only warns and falls through to the full analysis", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { d, calls, sql } = deps("text", {
