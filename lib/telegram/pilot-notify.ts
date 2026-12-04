@@ -125,10 +125,14 @@ async function attemptDelivery(
 
   if (sent && typeof sent === "object" && typeof sent.message_id === "number") {
     try {
-      await deps.pool.query("UPDATE caphub_v2.captures SET telegram_message_id = $2 WHERE id = $1", [run.captureId, String(sent.message_id)]);
+      await deps.pool.query(
+        "UPDATE caphub_v2.captures SET telegram_message_id = $2 WHERE id = $1 AND member_id = $3",
+        [run.captureId, String(sent.message_id), run.memberId]
+      );
     } catch (error) {
+      // The message is already out: returning "error" would skip markPilotNotified and re-send it
+      // next tick. Losing the id only means this result can't be edited later.
       deps.log?.({ pilotNotify: "record-message-id-failed", capture: run.captureId, code: dbErrorCode(error) });
-      return "error";
     }
   }
   return "notified";

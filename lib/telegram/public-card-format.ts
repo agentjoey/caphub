@@ -1,9 +1,10 @@
 import type { StoredPublicCard } from "../analysis/card";
 import { escapeHtml } from "./api";
+import { telegramTextLength } from "./text-length";
 
 // Telegram HTML for the public card (A1-4, R8). Pure; every dynamic value is escaped.
 
-/** A card's whole public block stays within this many codepoints (the message cap is 4096). */
+/** A card's whole public block stays within this many Telegram-counted characters (UTF-16 units after entity decoding; the message cap is 4096). */
 export const PUBLIC_CARD_MAX_LEN = 3800;
 const USAGE_TEXT_MAX_LEN = 300;
 
@@ -35,9 +36,10 @@ function build(card: StoredPublicCard, keep: Keep): string {
 
 /**
  * hook → 能帮你干什么 → 验证结论 → 适合 / 不适合 → 上手成本 → 注意 (if any) → 用法 (each tagged
- * 原文 / 推断). Over `maxChars` (default {@link PUBLIC_CARD_MAX_LEN}) codepoints the 用法 section goes first, then 验证结论.
- * HTML escaping can multiply a field's length (`&` becomes `&amp;`), so as a last resort for hostile
- * text 注意 and the third / fourth 能帮你干什么 line go too, keeping the message sendable.
+ * 原文 / 推断). Over `maxChars` (default {@link PUBLIC_CARD_MAX_LEN}) Telegram-counted characters (tags stripped, entities decoded, UTF-16) the 用法 section goes first, then 验证结论.
+ * Escaping does not lengthen the count (`&amp;` is one character to Telegram), but non-BMP text such as
+ * emoji counts two units each, so as a last resort for hostile text 注意 and the third / fourth
+ * 能帮你干什么 line go too, keeping the message sendable.
  */
 export function formatPublicCardHtml(card: StoredPublicCard, opts: { maxChars?: number } = {}): string {
   const maxChars = Math.min(opts.maxChars ?? PUBLIC_CARD_MAX_LEN, PUBLIC_CARD_MAX_LEN);
@@ -49,7 +51,7 @@ export function formatPublicCardHtml(card: StoredPublicCard, opts: { maxChars?: 
   ];
   for (const keep of levels) {
     const text = build(card, keep);
-    if (Array.from(text).length <= maxChars) return text;
+    if (telegramTextLength(text) <= maxChars) return text;
   }
   return build(card, levels[levels.length - 1]);
 }

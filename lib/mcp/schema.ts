@@ -25,7 +25,7 @@ export const TOOL_DEFS = [
   {
     name: "get_capability",
     description:
-      "按编号（如 SKL-0031 或 #31）取一张卡片的完整详情，包括 playbook、来源事实、开放问题和深度分析。已经从搜索里拿到编号、要看具体怎么用之前调用这个。",
+      "按编号（如 SKL-0031 或 #31）取一张卡片的完整详情，包括 playbook、来源事实、开放问题、深度分析、提示词原文（prompts，promptUnresolved 为没能定位的条数）和面向普通用户的说明卡（publicCard，可能为 null）。已经从搜索里拿到编号、要看具体怎么用之前调用这个。",
     inputSchema: {
       type: "object",
       properties: {

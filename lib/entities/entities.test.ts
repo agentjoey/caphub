@@ -53,9 +53,11 @@ describe("createEntity", () => {
 });
 
 describe("liveEntitySql", () => {
-  it("counts only undeleted 'keep' owner cards and live member items", () => {
+  it("counts undeleted 'keep' and 'pending' owner cards and live member items, never discarded", () => {
     const sql = liveEntitySql("x.id");
-    expect(sql).toContain("lc.entity_id = x.id AND lc.deleted_at IS NULL AND lc.verdict = 'keep'");
+    expect(sql).toContain("lc.entity_id = x.id AND lc.deleted_at IS NULL AND lc.verdict IN ('keep', 'pending')");
+    expect(sql).toContain("'pending'");
+    expect(sql).not.toContain("discard");
     expect(sql).toContain("lm.entity_id = x.id AND lm.deleted_at IS NULL");
   });
 });

@@ -6,6 +6,7 @@ import { publicBaseUrl } from "./capture";
 import { formatPublicCardHtml } from "./public-card-format";
 import { encodeDecision } from "./router";
 import type { DecisionAction } from "./router";
+import { telegramTextLength } from "./text-length";
 
 /** Summaries are truncated to this many codepoints in the "pending" card. */
 export const PENDING_SUMMARY_MAX_LEN = 300;
@@ -20,6 +21,9 @@ export const PENDING_SUMMARY_MAX_LEN = 300;
  * outright with a 400 "can't parse entities" instead of sending a shorter-but-valid message.
  */
 export const TELEGRAM_MESSAGE_MAX_LEN = 4096;
+
+/** One line shown on a card whose prompt originals could not all be located (R13); shared by the owner and pilot cards. No `<`, `>` or `&`. */
+export const PROMPT_UNRESOLVED_LINE = "⚠️ 有提示词原文没能定位，内容可能不全。";
 
 export type ResultStatus = "keep" | "discard" | "pending" | "failed";
 
@@ -59,6 +63,8 @@ export interface DecidedCardInput {
   deepAnalyzed?: boolean;
   /** The plain-language public card (A1-4); null/absent for an old card — its output is then unchanged. */
   publicCard?: StoredPublicCard | null;
+  /** How many prompt originals could not be located (R13); a positive count adds {@link PROMPT_UNRESOLVED_LINE}. */
+  promptUnresolved?: number;
 }
 
 /**
@@ -119,7 +125,7 @@ function libraryLinkHtml(id: string, label: string): string {
 }
 
 function withinMessageLimit(text: string): boolean {
-  return Array.from(text).length <= TELEGRAM_MESSAGE_MAX_LEN;
+  return telegramTextLength(text) <= TELEGRAM_MESSAGE_MAX_LEN;
 }
 
 /** Card-derived plain-text (pre-escape) fields a formatter may need to shrink to fit {@link TELEGRAM_MESSAGE_MAX_LEN}. `body` is whichever free-text field the formatter has (the pending card's summary, or the discard card's suggested reason) — shrunk first, ahead of tags/scenarios/title. */
@@ -246,7 +252,7 @@ function deepButton(id: string, updatedAt: string) {
  */
 function publicCardBlock(card: DecidedCardInput, others: string): string[] {
   if (!card.publicCard) return [];
-  const room = TELEGRAM_MESSAGE_MAX_LEN - Array.from(others).length - 2;
+  const room = TELEGRAM_MESSAGE_MAX_LEN - telegramTextLength(others) - 2;
   return [formatPublicCardHtml(card.publicCard, { maxChars: Math.max(0, room) })];
 }
 
@@ -271,6 +277,7 @@ function formatKeep(card: DecidedCardInput): FormattedMessage {
     const score = scoreLine(card.score, card.scoreReason);
     if (score) lines.push(score);
     if (card.deepAnalyzed) lines.push(DEEP_DONE_LINE);
+    if ((card.promptUnresolved ?? 0) > 0) lines.push(PROMPT_UNRESOLVED_LINE);
     lines.push(libraryLinkHtml(card.id, "详情"));
     return lines.join("\n");
   };
@@ -288,6 +295,7 @@ function formatDiscard(card: DecidedCardInput): FormattedMessage {
     const lines = ["🗑 已丢弃", `<b>${escapeHtml(f.title)}</b>`, ...pc, escapeHtml(f.body ?? "")];
     const score = scoreLine(card.score, card.scoreReason);
     if (score) lines.push(score);
+    if ((card.promptUnresolved ?? 0) > 0) lines.push(PROMPT_UNRESOLVED_LINE);
     lines.push(libraryLinkHtml(card.id, "详情"));
     return lines.join("\n");
   };
@@ -321,6 +329,7 @@ function formatPending(card: DecidedCardInput): FormattedMessage {
     paragraphs.push(`${metaLine(card)} · ${scenariosLine(f.scenarioLabels)} · ${tagsLine(f.tags)}`);
     const score = scoreLine(card.score, card.scoreReason);
     if (score) paragraphs.push(score);
+    if ((card.promptUnresolved ?? 0) > 0) paragraphs.push(PROMPT_UNRESOLVED_LINE);
     return paragraphs.join("\n\n");
   };
   const text = shrinkAroundPublicCard(card, build, { title: card.title, tags: card.tags, scenarioLabels: card.scenarioLabels, body: summary, points: card.summaryPoints });

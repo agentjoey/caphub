@@ -9,6 +9,7 @@ import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, 
 import type { ObjectStore } from "../storage/s3";
 import type { InlineKeyboardMarkup, TelegramApi } from "./api";
 import { downloadTelegramImage } from "./capture";
+import type { IntroThrottle } from "./intro-throttle";
 import { isMessageNotModified } from "./notify-errors";
 import { formatPilotCard, formatPilotList, PILOT_TEXT, REGISTER_BUTTON_TEXT } from "./pilot-format";
 import { classifyPilotUpdate, encodePilotCallback, type PilotUpdate } from "./pilot-router";
@@ -24,6 +25,8 @@ export interface PilotBotDeps {
   pipeline: Pipeline;
   maxMembers: number;
   dailyLimit: number;
+  /** Caps the stranger intro reply (the register button is never throttled). */
+  introThrottle: IntroThrottle;
   log?: (o: Record<string, unknown>) => void;
 }
 
@@ -161,6 +164,7 @@ async function handleStranger(deps: PilotBotDeps, update: Actionable, answer: An
     await editOrSend(deps, update, PILOT_TEXT.registered);
     return { kind: "registered" };
   }
+  if (!deps.introThrottle.allow(update.from.telegramUserId)) return { kind: "ignored", reason: "intro-throttled" };
   await send(deps, update, PILOT_TEXT.intro, {
     inline_keyboard: [[{ text: REGISTER_BUTTON_TEXT, callback_data: encodePilotCallback("register") }]]
   });

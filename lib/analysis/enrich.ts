@@ -10,7 +10,7 @@ import { jsonStringifyStripNul, stripNul } from "../text/sanitize";
 import { RunBudget } from "./budget";
 import { fetchCanonical, type CanonicalResult } from "./canonical";
 import {
-  cardObjectSchema, finalizeSourceFacts, type CapabilityType, type Playbook, type SearchResult, type SourceFacts, type SummaryPoint
+  cardObjectSchema, finalizeSourceFacts, publicCardSchema, type CapabilityType, type Playbook, type SearchResult, type SourceFacts, type SummaryPoint
 } from "./card";
 import { parseYouTubeUrl } from "./material/youtube";
 import { enrichPrompt, type EnrichSubject } from "./prompts";
@@ -158,7 +158,7 @@ function enrichCardSchemaFor(pinned?: { type: CapabilityType; usage: "integrate"
   const base = cardObjectSchema.pick({
     type: true, usage: true, summary: true, summary_points: true, signals: true, playbook: true, tags: true,
     score: true, score_reason: true, source_facts: true, open_questions: true
-  });
+  }).extend({ public_card: publicCardSchema, ai_related: z.boolean() });
   const withPin = pinned ? base.extend({ type: z.literal(pinned.type), usage: z.literal(pinned.usage) }) : base;
   // Same type/playbook/usage coherence checks as card.ts's refineCard, minus the overlap checks
   // (this pass never judges overlap) -- kept local since refineCard's generic signature requires
@@ -311,14 +311,15 @@ export async function runEnrichment(deps: EnrichDeps, lease: Lease, signal: Abor
          tags = CASE WHEN suggestion_by = 'human' THEN tags ELSE $4 END,
          summary = $5, summary_points = $12, signals = $6, playbook = $7,
          source_facts = $8, score = $9, score_reason = $10, open_questions = $11,
-         enriched_at = now(), updated_at = now()
+         public_card = $15, enriched_at = now(), updated_at = now()
        WHERE id = $1 AND deleted_at IS NULL
          AND (suggestion_by <> 'human' OR (type = $13 AND usage = $14))
        RETURNING tags, suggestion_by`,
       [
         capability.id, rewritten.type, rewritten.usage, rewritten.tags.map(stripNul), stripNul(rewritten.summary), jsonStringifyStripNul(rewritten.signals),
         jsonStringifyStripNul(rewritten.playbook), jsonStringifyStripNul(sourceFacts), rewritten.score,
-        stripNul(rewritten.score_reason), jsonStringifyStripNul(rewritten.open_questions), jsonStringifyStripNul(rewritten.summary_points), rewritten.type, rewritten.usage
+        stripNul(rewritten.score_reason), jsonStringifyStripNul(rewritten.open_questions), jsonStringifyStripNul(rewritten.summary_points), rewritten.type, rewritten.usage,
+        jsonStringifyStripNul({ ...rewritten.public_card, ai_related: rewritten.ai_related })
       ]
       );
       assertRunNotAborted(t.signal);

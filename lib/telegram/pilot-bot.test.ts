@@ -5,6 +5,7 @@ import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, se
 import { findMemberByTelegramId, registerPilot, type Member } from "../members/members";
 import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, recordReceiptChat, restoreDuplicateItem } from "../members/usage";
 import { TelegramError } from "./errors";
+import { createIntroThrottle } from "./intro-throttle";
 import { handlePilotUpdate, type PilotBotDeps } from "./pilot-bot";
 import { PILOT_TEXT } from "./pilot-format";
 
@@ -59,11 +60,13 @@ function fakeApi() {
   return { api: api as unknown as PilotBotDeps["api"], raw: api, calls };
 }
 
+const clock = { t: 0 };
+
 function makeDeps() {
   const { api, raw, calls } = fakeApi();
   const logs: Array<Record<string, unknown>> = [];
   const deps: PilotBotDeps = {
-    pool: POOL, api, objects: OBJECTS, pipeline: "mixed", maxMembers: 50, dailyLimit: 20,
+    pool: POOL, api, objects: OBJECTS, pipeline: "mixed", maxMembers: 50, dailyLimit: 20, introThrottle: createIntroThrottle({ now: () => clock.t }),
     log: (o) => logs.push(o)
   };
   return { deps, api: raw, calls, logs };
@@ -89,6 +92,7 @@ const methods = (calls: Call[]) => calls.map((c) => c.method);
 const answers = (calls: Call[]) => calls.filter((c) => c.method === "answerCallbackQuery").map((c) => c.params);
 
 beforeEach(() => {
+  clock.t = 0;
   vi.resetAllMocks();
   vi.mocked(findMemberByTelegramId).mockResolvedValue(PILOT);
   vi.mocked(countRunsToday).mockResolvedValue(0);
@@ -111,6 +115,19 @@ describe("unregistered user", () => {
     });
     expect(submitCapture).not.toHaveBeenCalled();
     expect(countRunsToday).not.toHaveBeenCalled();
+  });
+
+  it("replies with the intro once per 10 minutes per user; the register button is never throttled", async () => {
+    vi.mocked(registerPilot).mockResolvedValue({ ok: true, member: PILOT });
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, textMsg("hi"))).toEqual({ kind: "intro" });
+    clock.t = 60_000;
+    expect(await handlePilotUpdate(deps, textMsg("hi again"))).toEqual({ kind: "ignored", reason: "intro-throttled" });
+    expect(sentTexts(calls)).toEqual([PILOT_TEXT.intro]);
+    expect(await handlePilotUpdate(deps, callback("pr"))).toEqual({ kind: "registered" });
+    clock.t = 10 * 60_000 + 1;
+    vi.mocked(findMemberByTelegramId).mockResolvedValue(null);
+    expect(await handlePilotUpdate(deps, textMsg("hello"))).toEqual({ kind: "intro" });
   });
 
   it("a forwarded delete button also gets only the intro", async () => {
@@ -276,7 +293,7 @@ describe("submission", () => {
       vi.mocked(hasActiveRun).mockResolvedValue(false);
       vi.mocked(restoreDuplicateItem).mockResolvedValue({ ...ITEM, id: "itm_1" });
       vi.mocked(getMemberItemCard).mockResolvedValue({
-        itemId: "itm_1", title: "Tool", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null, publicCard: null
+        itemId: "itm_1", title: "Tool", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null, publicCard: null, promptUnresolved: 0
       });
       const { deps, calls } = makeDeps();
       expect(await handlePilotUpdate(deps, textMsg("again"))).toEqual({ kind: "restored", itemId: "itm_1" });

@@ -8,7 +8,7 @@ type Queryable = Pick<Pool | PoolClient, "query">;
 
 /**
  * Condition on entity alias `e`: the entity is live (see `liveEntitySql`). Orphans and entities
- * backed only by discarded / pending / deleted owner cards must never be matched.
+ * backed only by discarded or deleted owner cards must never be matched (pending cards count as live, R4).
  */
 export const LIVE_ENTITY_SQL = liveEntitySql("e.id");
 

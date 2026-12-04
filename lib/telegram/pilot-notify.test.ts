@@ -97,8 +97,19 @@ describe("runPilotNotify", () => {
     const expected = formatPilotCard(CARD);
     expect(sent).toEqual([{ chatId: "2000", text: expected.text, replyMarkup: expected.replyMarkup }]);
     const record = calls.find((c) => c.text.includes("UPDATE caphub_v2.captures SET telegram_message_id"))!;
-    expect(record.values).toEqual(["cap_1", "901"]);
+    expect(record.values).toEqual(["cap_1", "901", "mem_a"]);
+    expect(record.text).toContain("AND member_id = $3");
     expect(notifiedUpdate(calls)).toBeDefined();
+  });
+
+  it("still marks the run notified when recording the message id fails (no duplicate send next tick)", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow({ telegramMessageId: null })], throwOn: (t) => t.includes("SET telegram_message_id") });
+    const { api, sent } = fakeApi();
+    const logs: Array<Record<string, unknown>> = [];
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000, log: (o) => logs.push(o) }, signal())).toBe("notified");
+    expect(sent).toHaveLength(1);
+    expect(notifiedUpdate(calls)).toBeDefined();
+    expect(logs.some((l) => l.pilotNotify === "record-message-id-failed")).toBe(true);
   });
 
   it("a chat-only capture whose send fails transiently stays unpushed", async () => {
@@ -214,7 +225,8 @@ describe("runPilotNotify", () => {
     expect(sent[0].chatId).toBe("2000");
     expect(sent[0].text).toBe(formatPilotCard(CARD).text);
     const record = calls.find((c) => c.text.includes("UPDATE caphub_v2.captures SET telegram_message_id"))!;
-    expect(record.values).toEqual(["cap_1", "901"]);
+    expect(record.values).toEqual(["cap_1", "901", "mem_a"]);
+    expect(record.text).toContain("AND member_id = $3");
     expect(notifiedUpdate(calls)).toBeDefined();
   });
 

@@ -33,7 +33,12 @@ const rewrittenValue = {
   tags: ["cli", "automation"],
   score: 4, score_reason: "well documented and maintained",
   source_facts: {},
-  open_questions: []
+  open_questions: [],
+  public_card: {
+    hook: "一句话说明", does: [{ trigger: "你说 A", result: "它做 B" }, { trigger: "你说 C", result: "它做 D" }, { trigger: "你说 E", result: "它做 F" }],
+    verified: ["官方仓库在 GitHub"], good_for: ["新手"], not_for: ["专家"], setup: "ready", cautions: [], usage: []
+  },
+  ai_related: false
 };
 
 function deps(opts: {
@@ -222,6 +227,20 @@ describe("runEnrichment", () => {
     expect(reasonPrompt()).not.toContain("prompt 全文");
   });
 
+  it("rewrites public_card (with ai_related) in the UPDATE", async () => {
+    const { d, updates } = deps();
+    await runEnrichment(d, lease, new AbortController().signal);
+    expect(updates[0].text).toContain("public_card = $15");
+    expect(JSON.parse(String(updates[0].values[14]))).toEqual({ ...rewrittenValue.public_card, ai_related: false });
+  });
+
+  it("rejects a rewrite without public_card or ai_related", async () => {
+    const { public_card: _pc, ...noCard } = rewrittenValue;
+    const { d, updates } = deps({ rewrittenOverride: noCard });
+    await expect(runEnrichment(d, lease, new AbortController().signal)).rejects.toBeDefined();
+    expect(updates).toHaveLength(0);
+  });
+
   it("skips the fetch step entirely when the card has no source_url", async () => {
     const { d, calls, steps } = deps({ capability: { ...capabilityRow, source_url: null } });
     await runEnrichment(d, lease, new AbortController().signal);
@@ -309,7 +328,7 @@ describe("runEnrichment", () => {
     for (const forbidden of ["verdict", "verdict_by", "status", "deep_analysis", "notified_at", "prompts", "prompt_unresolved"]) {
       expect(updates[0].text).not.toMatch(new RegExp(`\\b${forbidden}\\b`));
     }
-    expect(updates[0].values).toHaveLength(14);
+    expect(updates[0].values).toHaveLength(15);
     expect(updates[0].text).toMatch(/AND \(suggestion_by <> 'human' OR \(type = \$13 AND usage = \$14\)\)/);
   });
 

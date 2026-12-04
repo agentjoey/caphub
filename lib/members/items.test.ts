@@ -62,7 +62,7 @@ describe("member items isolation", () => {
     const row = { itemId: "itm_1", title: "T", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null };
     const calls: Array<{ text: string; values: unknown[] }> = [];
     const pool = { query: async (text: string, values: unknown[]) => { calls.push({ text, values }); return { rows: [row] }; } } as never;
-    expect(await getMemberItemCard(pool, "mem_x", "itm_1")).toEqual({ ...row, publicCard: null });
+    expect(await getMemberItemCard(pool, "mem_x", "itm_1")).toEqual({ ...row, publicCard: null, promptUnresolved: 0 });
     expect(calls[0].text).toMatch(/mi\.id = \$2/);
     expect(calls[0].text).toMatch(/e\.summary_points/);
     expect(calls[0].values).toEqual(["mem_x", "itm_1"]);
@@ -94,6 +94,46 @@ describe("member items isolation", () => {
     expect(insert.text).toMatch(/capture_id <> \$4/);
     expect(insert.values).toEqual(["mem_x", expect.stringMatching(/^itm_/), "ent_1", "cap_1", "vector", 0.97]);
     expect(select.text).toMatch(/EXISTS \(SELECT 1 FROM caphub_v2\.captures WHERE id = \$3 AND member_id = \$1\)/);
+  });
+
+  it("saveMemberItem with reviveDeleted: false only updates a live capture item", async () => {
+    const { pool, calls } = recorder();
+    await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" }, { reviveDeleted: false });
+    // Still repointed at the new entity, but deleted_at is left alone.
+    expect(calls[0].text).toMatch(/SET entity_id = excluded\.entity_id/);
+    expect(calls[0].text).not.toMatch(/deleted_at = NULL/);
+  });
+
+  it("saveMemberItem defaults to reviving a deleted item", async () => {
+    const { pool, calls } = recorder();
+    await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" });
+    expect(calls[0].text).toMatch(/SET deleted_at = NULL, entity_id = excluded\.entity_id/);
+  });
+
+  it("saveMemberItem with reviveDeleted: false returns the capture's deleted item instead of null", async () => {
+    const calls: string[] = [];
+    const pool = {
+      query: async (text: string) => {
+        calls.push(text);
+        const isSelect = text.trimStart().startsWith("SELECT");
+        return { rows: isSelect && calls.filter((t) => t.trimStart().startsWith("SELECT")).length === 2 ? [ITEM] : [], rowCount: 0 };
+      }
+    } as never;
+    expect(await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" }, { reviveDeleted: false })).toEqual(ITEM);
+    expect(calls[2]).toMatch(/mi\.capture_id = \$2/);
+    expect(calls[2]).not.toMatch(/deleted_at IS NULL/);
+  });
+
+  it("resolveCaptureEntity excludes entities rejected for the capture and not yet re-resolved", async () => {
+    const calls: Array<{ text: string }> = [];
+    const pool = { query: async (text: string) => { calls.push({ text }); return { rows: [], rowCount: 0 }; } } as never;
+    await resolveCaptureEntity(pool, "mem_x", "cap_1");
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const c of calls) {
+      expect(c.text).toMatch(/NOT EXISTS \(SELECT 1 FROM caphub_v2\.entity_mismatches mm/);
+      expect(c.text).toMatch(/mm\.resolved_entity_id IS NULL/);
+      expect(c.text).toMatch(/mm\.rejected_entity_id = entity_id/);
+    }
   });
 
   it("saveMemberItem returns null when the capture is not this member's", async () => {

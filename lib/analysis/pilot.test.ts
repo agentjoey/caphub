@@ -42,6 +42,8 @@ function deps(kind: Kind, opts: {
   otherItemCapture?: string;
   /** saveMemberItem's re-read finds nothing (capture not the member's). */
   notOwned?: boolean;
+  /** The capture's own item was deleted by the member: only the unfiltered capture lookup finds it. */
+  deletedItem?: boolean;
   /** Entity row returned by the stale-facts lookup; undefined = fresh / no source_url. */
   staleEntity?: { source_url: string; source_facts: Record<string, unknown> | null };
   canonical?: CanonicalResult;
@@ -99,6 +101,7 @@ function deps(kind: Kind, opts: {
     }
     if (text.includes("FROM caphub_v2.member_items mi")) {
       if (opts.notOwned) return { rows: [] };
+      if (opts.deletedItem && text.includes("mi.deleted_at IS NULL")) return { rows: [] };
       return {
         rows: [{
           id: opts.otherItemCapture ? "itm_other" : "itm_1", entityId: values[1], captureId: opts.otherItemCapture ?? values[2],
@@ -230,7 +233,7 @@ describe("runPilotPipeline", () => {
     expect(entity.values[1]).toBe("Foo 工具");
     expect(entity.values[4]).toBe("与 类似的 s");
     expect(String(entity.values[5])).not.toContain("TOL-");
-    expect(JSON.parse(String(entity.values[3]))).toEqual({ public_card: { ...publicCard, ai_related: true } });
+    expect(JSON.parse(String(entity.values[3]))).toEqual({ public_card: { ...publicCard, ai_related: true }, prompt_unresolved: 0 });
     expect(entity.values[8]).toBe("https://github.com/acme/widget");
     expect(entity.values[10]).toBe("[0.3,0.4]");
     expect(embedDocumentText()).toContain("Foo 工具");
@@ -319,6 +322,7 @@ describe("runPilotPipeline", () => {
     expect(rejected.values).toEqual(["cap_p", "mem_p"]);
     const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
     expect(insert.text).toContain("ON CONFLICT (capture_id) DO UPDATE");
+    expect(insert.text).not.toContain("deleted_at = NULL");
     expect(insert.values[2]).toBe(out.entityId);
     const resolved = find(sql, "UPDATE caphub_v2.entity_mismatches")[0];
     expect(resolved.client).toBe(true);
@@ -356,6 +360,23 @@ describe("runPilotPipeline", () => {
     expect(retire.client).toBe(true);
     expect(retire.values).toEqual(["cap_p", "mem_p"]);
     expect(find(sql, "INSERT INTO caphub_v2.verification_events")[0].values).toEqual(["mem_p", "ent_b", "cap_p"]);
+  });
+
+  it("force_new: a deleted item stays deleted, but the verification and the mismatch still move", async () => {
+    const { d, sql } = deps("text", {
+      forceNew: true, rejectEntityId: "ent_old", anchorHits: { "github:acme/widget": "ent_b" }, deletedItem: true
+    });
+    const out = await run(d);
+    expect(out).toMatchObject({ entityId: "ent_b", itemId: "itm_1" });
+    expect(find(sql, "INSERT INTO caphub_v2.verification_events")[0].values).toEqual(["mem_p", "ent_b", "cap_p"]);
+    expect(find(sql, "UPDATE caphub_v2.entity_mismatches")[0].values).toEqual(["ent_b", "cap_p", "mem_p"]);
+  });
+
+  it("non-forced run: attaching still revives a deleted item", async () => {
+    const { d, sql } = deps("text", {});
+    await run(d);
+    const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
+    expect(insert.text).toContain("deleted_at = NULL");
   });
 
   it("fails with CAPTURE_NOT_FOUND when the capture is not the member's", async () => {
@@ -507,6 +528,36 @@ describe("runPilotPipeline", () => {
       expect(JSON.parse(String(fill.values[1]))).toEqual({ ...publicCard, ai_related: true });
       const order = sql.map((q) => q.text);
       expect(order.indexOf(fill.text)).toBeLessThan(order.findIndex((t) => t.includes("INSERT INTO caphub_v2.member_items")));
+    });
+
+    it("adds this capture's anchors to the hit entity inside the same transaction (R9)", async () => {
+      const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
+      await run(d);
+      await settle();
+      const anchorInserts = find(sql, "INSERT INTO caphub_v2.entity_anchors");
+      expect(anchorInserts.length).toBeGreaterThan(0);
+      for (const a of anchorInserts) {
+        expect(a.client).toBe(true);
+        expect(a.values[1]).toBe("ent_old");
+      }
+      expect(anchorInserts.map((q) => q.values[0])).toContain("github:acme/widget");
+      const order = sql.map((q) => q.text);
+      expect(order.indexOf(anchorInserts[0].text)).toBeLessThan(order.findIndex((t) => t.includes("INSERT INTO caphub_v2.member_items")));
+    });
+
+    it("never writes this capture's unlocated-prompt count onto the hit entity (R13)", async () => {
+      const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
+      await run(d);
+      await settle();
+      expect(find(sql, "jsonb_set(card, '{prompt_unresolved}'")).toEqual([]);
+    });
+
+    it("a pre-analysis hit adds no anchors and fills nothing", async () => {
+      const { d, sql } = deps("text", { text: "a note about some tool", queryThreshold: 0.8, vector: { id: "ent_v", score: 0.91 } });
+      await run(d);
+      await settle();
+      expect(find(sql, "INSERT INTO caphub_v2.entity_anchors")).toEqual([]);
+      expect(find(sql, "jsonb_set(card, '{prompt_unresolved}'")).toEqual([]);
     });
 
     it("a pre-analysis hit generates no card, so it fills nothing", async () => {

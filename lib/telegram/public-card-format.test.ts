@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { telegramTextLength } from "./text-length";
 import type { StoredPublicCard } from "../analysis/card";
 import { PUBLIC_CARD } from "./public-card.fixture";
 import { formatPublicCardHtml, PUBLIC_CARD_MAX_LEN } from "./public-card-format";
@@ -45,23 +46,24 @@ describe("formatPublicCardHtml", () => {
   });
 
   it("drops 用法 then 验证结论 once over the budget", () => {
-    const fat = "&".repeat(90);
+    // Not "&": entities decode to one character in the Telegram count, so escape-heavy text no longer inflates it.
+    const fat = "长".repeat(450);
     const card: StoredPublicCard = {
       ...PUBLIC_CARD,
-      does: Array.from({ length: 4 }, () => ({ trigger: "&".repeat(60), result: "&".repeat(60) })),
+      does: Array.from({ length: 4 }, () => ({ trigger: "长".repeat(250), result: "长".repeat(250) })),
       verified: [fat, fat, fat, fat],
-      good_for: ["&".repeat(60), "&".repeat(60), "&".repeat(60)],
-      not_for: ["&".repeat(60), "&".repeat(60), "&".repeat(60)],
-      cautions: ["&".repeat(60), "&".repeat(60), "&".repeat(60)],
-      usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
+      good_for: ["长".repeat(250), "长".repeat(250), "长".repeat(250)],
+      not_for: ["长".repeat(250), "长".repeat(250), "长".repeat(250)],
+      cautions: ["长".repeat(250), "长".repeat(250), "长".repeat(250)],
+      usage: Array.from({ length: 20 }, () => ({ kind: "step" as const, text: "长".repeat(500), basis: "source" as const }))
     };
     // Middle state: only 用法 overshoots, so 验证结论 stays.
-    const usageHeavy = { ...PUBLIC_CARD, usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const })) };
+    const usageHeavy = { ...PUBLIC_CARD, usage: Array.from({ length: 20 }, () => ({ kind: "step" as const, text: "长".repeat(500), basis: "source" as const })) };
     const middle = formatPublicCardHtml(usageHeavy);
     expect(middle).not.toContain("用法");
     expect(middle).toContain("验证结论");
     const text = formatPublicCardHtml(card);
-    expect(Array.from(text).length).toBeLessThanOrEqual(PUBLIC_CARD_MAX_LEN);
+    expect(telegramTextLength(text)).toBeLessThanOrEqual(PUBLIC_CARD_MAX_LEN);
     expect(text).not.toContain("用法");
     expect(text).not.toContain("验证结论");
     expect(text).toContain("<b>能帮你干什么</b>");

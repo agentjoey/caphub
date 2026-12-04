@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MemberItem } from "../members/items";
-import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
+import { PROMPT_UNRESOLVED_LINE, TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 import { PUBLIC_CARD } from "./public-card.fixture";
+import { telegramTextLength } from "./text-length";
 import { formatPilotCard, formatPilotList, PILOT_TEXT, type PilotCardInput } from "./pilot-format";
 
 const CARD: PilotCardInput = {
@@ -32,6 +33,27 @@ describe("formatPilotCard", () => {
       expect(formatPilotCard({ ...CARD, type }).text).toContain(`类型：${type.replace("<", "&lt;").replace(">", "&gt;")}`);
       const item = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: new Date(), title: "T", type, card: {} } as MemberItem;
       expect(() => formatPilotList([item], "h")).not.toThrow();
+    }
+  });
+
+  it("adds the unlocated-prompt notice only when promptUnresolved > 0, in both layouts (R13)", () => {
+    const withPublic = { ...CARD, publicCard: PUBLIC_CARD };
+    for (const input of [CARD, withPublic]) {
+      expect(formatPilotCard(input).text).not.toContain(PROMPT_UNRESOLVED_LINE);
+      expect(formatPilotCard({ ...input, promptUnresolved: 0 }).text).toBe(formatPilotCard(input).text);
+      expect(formatPilotCard({ ...input, promptUnresolved: 2 }).text).toContain("⚠️ 有提示词原文没能定位，内容可能不全。");
+    }
+  });
+
+  it("keeps a maxed-out card with the notice within the Telegram limit", () => {
+    const long = "长😀".repeat(2000);
+    for (const input of [
+      { ...CARD, title: long, summary: long, sourceUrl: `https://example.com/${"a".repeat(3000)}` },
+      { ...CARD, title: long, publicCard: PUBLIC_CARD }
+    ]) {
+      const { text } = formatPilotCard({ ...input, promptUnresolved: 2 });
+      expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+      expect(text).toContain(PROMPT_UNRESOLVED_LINE);
     }
   });
 
@@ -83,7 +105,7 @@ describe("formatPilotCard", () => {
       ...CARD, title: huge, summary: huge,
       summaryPoints: [{ label: huge, text: huge }, { label: "x", text: huge }, { label: "y", text: huge }]
     });
-    expect(Array.from(text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect(text).toMatch(/^<b>/);
   });
 });
@@ -147,6 +169,18 @@ describe("formatPilotCard — public card (A1-4)", () => {
         usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
       }
     });
-    expect(Array.from(text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+  });
+});
+
+describe("formatPilotCard — Telegram-counted length", () => {
+  it("emoji count as two units, so a codepoint-sized message is still cut to fit", () => {
+    const { text } = formatPilotCard({ ...CARD, summary: "😀".repeat(3000), summaryPoints: [{ label: "a", text: "😀".repeat(2000) }] });
+    expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+  });
+
+  it("entities count as one character, so an ampersand-heavy field is not over-shrunk", () => {
+    const { text } = formatPilotCard({ ...CARD, summary: "&".repeat(3500), summaryPoints: [] });
+    expect(text).toContain("&amp;".repeat(3000));
   });
 });

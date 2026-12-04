@@ -36,6 +36,8 @@ export interface Candidate {
   deepAnalyzed?: boolean;
   /** Raw `capabilities.public_card` jsonb; parsed (bad data -> none) in {@link buildFormatInput}. */
   publicCard?: unknown;
+  /** `capabilities.prompt_unresolved`: prompt originals that could not be located (R13). */
+  promptUnresolved?: number;
 }
 
 export interface NotifyTickDeps {
@@ -74,6 +76,7 @@ export function buildFormatInput(candidate: Candidate, scenarioLabel: Map<string
     scoreReason: candidate.scoreReason,
     deepAnalyzed: candidate.deepAnalyzed ?? false,
     publicCard: parseStoredPublicCard(candidate.publicCard),
+    promptUnresolved: candidate.promptUnresolved ?? 0,
     updatedAt: candidate.updatedAt.toISOString()
   };
   return input;
@@ -89,7 +92,7 @@ const CANDIDATE_COLUMNS = `cb.id, cb.capture_id AS "captureId", cb.title, cb.typ
             cb.suggested_verdict AS "suggestedVerdict", cb.suggested_reason AS "suggestedReason",
             cb.summary, cb.summary_points AS "summaryPoints", cb.tags, cb.scenarios, cb.serial, cb.score, cb.score_reason AS "scoreReason",
             cb.verdict, cb.updated_at AS "updatedAt",
-            (cb.deep_analysis IS NOT NULL) AS "deepAnalyzed", cb.public_card AS "publicCard",
+            (cb.deep_analysis IS NOT NULL) AS "deepAnalyzed", cb.public_card AS "publicCard", cb.prompt_unresolved AS "promptUnresolved",
             c.telegram_chat_id AS "telegramChatId", c.telegram_message_id AS "telegramMessageId",
             lr.state AS "runState", lr.error_code AS "errorCode"`;
 
@@ -505,15 +508,37 @@ async function runOwnerNotify(deps: NotifyTickDeps, signal: AbortSignal): Promis
   return "idle";
 }
 
+export type NotifyState = "idle" | "notified" | "error";
+export interface NotifyTickResult { owner: NotifyState | "skipped"; pilot: NotifyState | "skipped" }
+
+/** Collapses the two parts into one state: any error wins, then any push, else idle (skipped parts count as idle). */
+export function combineNotifyStates(result: NotifyTickResult): NotifyState {
+  const states = [result.owner, result.pilot];
+  if (states.includes("error")) return "error";
+  if (states.includes("notified")) return "notified";
+  return "idle";
+}
+
 /**
  * One notify tick: the owner's cards first ({@link runOwnerNotify}, unchanged), then the pilot
  * members' results ({@link runPilotNotify}, which only touches non-owner captures). The pilot
  * push runs even when the owner part is idle or errored, so a failing owner push never starves it.
+ * Each part reports its own state so the caller can back them off independently; a part named in
+ * `skip` (still inside its backoff window) is not run and reports "skipped". A part that throws
+ * reports "error" rather than taking the other part down with it.
  */
-export async function runNotifyTick(deps: NotifyTickDeps, signal: AbortSignal): Promise<"idle" | "notified" | "error"> {
-  const owner = await runOwnerNotify(deps, signal);
-  const pilot = await runPilotNotify(deps, signal);
-  if (owner === "error" || pilot === "error") return "error";
-  if (owner === "notified" || pilot === "notified") return "notified";
-  return "idle";
+export async function runNotifyTick(
+  deps: NotifyTickDeps, signal: AbortSignal, skip: { owner?: boolean; pilot?: boolean } = {}
+): Promise<NotifyTickResult> {
+  const part = async (run: (d: NotifyTickDeps, s: AbortSignal) => Promise<NotifyState>, name: string): Promise<NotifyState> => {
+    try {
+      return await run(deps, signal);
+    } catch (error) {
+      deps.log?.({ notifyTickError: error instanceof Error ? error.message : String(error), part: name });
+      return "error";
+    }
+  };
+  const owner = skip.owner ? "skipped" : await part(runOwnerNotify, "owner");
+  const pilot = skip.pilot ? "skipped" : await part(runPilotNotify, "pilot");
+  return { owner, pilot };
 }

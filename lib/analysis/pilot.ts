@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { anchorsFromFacts } from "../entities/anchors";
-import { createEntity, type EntityContent } from "../entities/entities";
+import { attachAnchors, createEntity, type EntityContent } from "../entities/entities";
 import { anchorsFromText, matchAnchors, matchExact, matchVector, recordVerification, scrubDeep, scrubOwnerRefs } from "../entities/match";
 import { saveMemberItem, type MatchMethod, type MemberItem } from "../members/items";
 import { withLeaseTransaction, type Lease } from "../queue/runs";
@@ -132,7 +132,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   }
 
   const attach = async (db: PoolClient, entityId: string, method: MatchMethod, score: number | null): Promise<MemberItem> => {
-    const item = await saveMemberItem(db, capture.member_id, { entityId, captureId: lease.captureId, method, score });
+    const item = await saveMemberItem(db, capture.member_id, { entityId, captureId: lease.captureId, method, score }, { reviveDeleted: !forceNew });
     if (!item) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
     if (item.captureId !== lease.captureId) {
       // The member already collects this entity through another capture: this capture's own
@@ -152,15 +152,19 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     return item;
   };
 
-  const attachHit = async (found: Hit, publicCard?: Record<string, unknown>): Promise<PilotResult> => {
+  const attachHit = async (
+    found: Hit, adopt?: { publicCard: Record<string, unknown>; anchors: string[] }
+  ): Promise<PilotResult> => {
     const item = await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
       // A post-analysis hit already paid for a public card; an older entity without one adopts it.
       // Never overwrites an existing public_card.
-      if (publicCard) {
+      if (adopt) {
         await db.query(
           "UPDATE caphub_v2.entities SET card = jsonb_set(card, '{public_card}', $2::jsonb), updated_at = now() WHERE id = $1 AND NOT (card ? 'public_card')",
-          [found.entityId, jsonStringifyStripNul(publicCard)]
+          [found.entityId, jsonStringifyStripNul(adopt.publicCard)]
         );
+        // R9: this capture's anchors join the hit entity (an anchor a live entity holds stays put).
+        await attachAnchors(db, found.entityId, adopt.anchors);
       }
       return attach(db, found.entityId, found.method, found.score);
     });
@@ -213,7 +217,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     // Verbatim prompts come from the submission itself, never from the model.
     prompts: found.prompts,
     sourceUrl: card.source_url, sourceFacts: scrubDeep(card.source_facts),
-    card: { public_card: publicCard }
+    card: { public_card: publicCard, prompt_unresolved: found.unresolved }
   };
   const entityAnchors = newEntityAnchors(capture, extraction, card);
   const chosen = scenarios.filter((s) => card.scenarios.includes(s.slug));
@@ -239,7 +243,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     } catch (error) {
       console.warn(`pilot: post-analysis match failed, creating a new entity (${error instanceof Error ? error.message : String(error)})`);
     }
-    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score }, publicCard);
+    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score }, { publicCard, anchors: entityAnchors });
   }
 
   // Entity creation and its first reference commit together: the orphan-entity purge would

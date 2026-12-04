@@ -62,7 +62,7 @@ describe("scrubDeep", () => {
 describe("SQL matchers", () => {
   it("LIVE_ENTITY_SQL is the shared liveness condition on alias e", () => {
     expect(LIVE_ENTITY_SQL).toBe(liveEntitySql("e.id"));
-    expect(LIVE_ENTITY_SQL).toContain("lc.verdict = 'keep'");
+    expect(LIVE_ENTITY_SQL).toContain("lc.verdict IN ('keep', 'pending')");
   });
   it("matchExact unions the capture's owner card and live member items, then requires a live entity", async () => {
     const { db, calls } = fake([{ entity_id: "ent_1" }]);

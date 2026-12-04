@@ -19,10 +19,12 @@ import type { CaptureDeps } from "../lib/telegram/capture";
 import { syncCommands } from "../lib/telegram/commands";
 import { editCardAfterEnrich, type HandleCallbackDeps } from "../lib/telegram/decide";
 import { runTelegramTick, type TelegramLoopDeps } from "../lib/telegram/loop";
-import { runNotifyTick, type NotifyTickDeps } from "../lib/telegram/notify";
+import { createIntroThrottle } from "../lib/telegram/intro-throttle";
+import { combineNotifyStates, runNotifyTick, type NotifyTickDeps } from "../lib/telegram/notify";
 import type { SearchDeps } from "../lib/telegram/search";
 import { EmbedBackoff } from "../lib/worker/embed-backoff";
 import { runEmbedTick, runEntityLinkTick } from "../lib/worker/embeddings";
+import type { LinkFailureMap } from "../lib/entities/link-owner";
 import { buildWorkerPipelines, runAnalysisLease, selectPipelineDeps } from "../lib/worker/pipelines";
 import { runReviewTick } from "../lib/worker/reviews";
 import { runTick } from "../lib/worker/tick";
@@ -50,7 +52,7 @@ function buildTelegramWiring(config: WorkerConfig, pool: Pool, objects: ObjectSt
   const search: SearchDeps = { pool, api, config };
   const callback: HandleCallbackDeps = { pool, api, ownerChatId, pipeline: config.pipeline, log };
   const pilot: PilotBotDeps = {
-    pool, api, objects, pipeline: config.pipeline, maxMembers: config.pilotMaxMembers, dailyLimit: config.pilotDailyLimit, log
+    pool, api, objects, pipeline: config.pipeline, maxMembers: config.pilotMaxMembers, dailyLimit: config.pilotDailyLimit, introThrottle: createIntroThrottle(), log
   };
   const loopDeps: TelegramLoopDeps = { pool, api, ownerChatId, capture, search, callback, pilot, log, offsetCache: { loaded: false, value: undefined } };
   const notifyDeps: NotifyTickDeps = { pool, api, ownerChatId, log };
@@ -94,7 +96,13 @@ interface NotifyDemand { due: number; done: number }
  */
 async function runTelegramLoop(wiring: TelegramWiring, demand: NotifyDemand, log: (o: Record<string, unknown>) => void, signal: AbortSignal): Promise<void> {
   const pollBackoff = new EmbedBackoff({ initialMs: TELEGRAM_BACKOFF_INITIAL_MS, maxMs: TELEGRAM_BACKOFF_MAX_MS });
-  const notifyBackoff = new EmbedBackoff({ initialMs: TELEGRAM_BACKOFF_INITIAL_MS, maxMs: TELEGRAM_BACKOFF_MAX_MS });
+  // Owner and pilot pushes back off separately: a failing pilot chat must not delay the owner's cards.
+  const ownerNotifyBackoff = new EmbedBackoff({ initialMs: TELEGRAM_BACKOFF_INITIAL_MS, maxMs: TELEGRAM_BACKOFF_MAX_MS });
+  const pilotNotifyBackoff = new EmbedBackoff({ initialMs: TELEGRAM_BACKOFF_INITIAL_MS, maxMs: TELEGRAM_BACKOFF_MAX_MS });
+  const settle = (backoff: EmbedBackoff, state: "idle" | "notified" | "error" | "skipped") => {
+    if (state === "error") backoff.onError();
+    else if (state !== "skipped") backoff.reset();
+  };
   while (!signal.aborted) {
     if (pollBackoff.shouldSkip()) {
       const forMs = pollBackoff.remainingMs();
@@ -127,23 +135,24 @@ async function runTelegramLoop(wiring: TelegramWiring, demand: NotifyDemand, log
     }
     if (signal.aborted) break;
     if (demand.done === demand.due) continue;
-    if (notifyBackoff.shouldSkip()) {
-      log({ notifyTick: "skipped-backoff", forMs: notifyBackoff.remainingMs() });
+    const skipOwner = ownerNotifyBackoff.shouldSkip();
+    const skipPilot = pilotNotifyBackoff.shouldSkip();
+    if (skipOwner && skipPilot) {
+      log({ notifyTick: "skipped-backoff", forMs: Math.min(ownerNotifyBackoff.remainingMs(), pilotNotifyBackoff.remainingMs()) });
     } else {
       try {
         const generation = demand.due;
-        const state = await runNotifyTick(wiring.notifyDeps, signal);
-        if (state === "idle") demand.done = generation;
-        if (state === "error") {
-          log({ notifyTick: state });
-          notifyBackoff.onError();
-        } else {
-          if (state !== "idle") log({ notifyTick: state });
-          notifyBackoff.reset();
-        }
+        const result = await runNotifyTick(wiring.notifyDeps, signal, { owner: skipOwner, pilot: skipPilot });
+        const state = combineNotifyStates(result);
+        // A skipped part still owes a retry, so it keeps the demand open.
+        if (result.owner !== "skipped" && result.pilot !== "skipped" && state === "idle") demand.done = generation;
+        if (state !== "idle") log({ notifyTick: state, owner: result.owner, pilot: result.pilot });
+        settle(ownerNotifyBackoff, result.owner);
+        settle(pilotNotifyBackoff, result.pilot);
       } catch (e) {
         log({ notifyTickError: e instanceof Error ? e.message : String(e) });
-        notifyBackoff.onError();
+        if (!skipOwner) ownerNotifyBackoff.onError();
+        if (!skipPilot) pilotNotifyBackoff.onError();
       }
     }
   }
@@ -194,6 +203,7 @@ async function main() {
     if (!deepDeps) log({ deepAnalysis: "disabled", reason: "TAVILY_API_KEY not configured" });
     if (!enrichDeps) log({ enrichment: "disabled", reason: "TAVILY_API_KEY not configured" });
     const embedBackoff = new EmbedBackoff();
+    const linkFailures: LinkFailureMap = new Map();
     // RunQueue's claim/heartbeat take a `kind` to scope themselves to one run kind's rows and
     // lease duration (analysis: 2 min, deep: 6 min -- see lib/queue/runs.ts); runTick's TickDeps
     // just wants `claim`/`heartbeat`/`finish` with `Lease`'s existing shape, so these two thin
@@ -365,10 +375,10 @@ async function main() {
                 log({ embedTick: "skipped-backoff" });
                 embedRetryPending = true;
                 // Linking owner cards to entities needs no embed provider: keep it going.
-                await runEntityLinkTick({ pool, docThreshold: config.entityMatchDocThreshold, log });
+                await runEntityLinkTick({ pool, docThreshold: config.entityMatchDocThreshold, linkFailures, log });
               } else {
                 try {
-                  const embedState = await runEmbedTick({ pool, embed: embedCall, docThreshold: config.entityMatchDocThreshold, log }, controller.signal);
+                  const embedState = await runEmbedTick({ pool, embed: embedCall, docThreshold: config.entityMatchDocThreshold, linkFailures, log }, controller.signal);
                   if (embedState !== "idle") log({ embedTick: embedState });
                   if (embedState === "embedded") busy = true;
                   embedRetryPending = embedState === "error";
