@@ -68,6 +68,23 @@ export async function getMemberItem(pool: Pool, memberId: string, itemId: string
   return rows[0] ?? null;
 }
 
+/** The entity fields a pilot card shows, for one of the member's live items. */
+export interface MemberItemCard {
+  itemId: string; title: string; type: string; summary: string | null;
+  summaryPoints: Array<{ label: string; text: string }> | null; sourceUrl: string | null;
+}
+
+export async function getMemberItemCard(pool: Queryable, memberId: string, itemId: string): Promise<MemberItemCard | null> {
+  const { rows } = await pool.query<MemberItemCard>(
+    `SELECT mi.id AS "itemId", e.title, e.type, e.summary, e.summary_points AS "summaryPoints", e.source_url AS "sourceUrl"
+       FROM caphub_v2.member_items mi
+       JOIN caphub_v2.entities e ON e.id = mi.entity_id
+      WHERE mi.member_id = $1 AND mi.deleted_at IS NULL AND mi.id = $2`,
+    [memberId, itemId]
+  );
+  return rows[0] ?? null;
+}
+
 export async function deleteMemberItem(pool: Pool, memberId: string, itemId: string): Promise<boolean> {
   const { rowCount } = await pool.query(
     "UPDATE caphub_v2.member_items SET deleted_at = now() WHERE id = $2 AND member_id = $1 AND deleted_at IS NULL",

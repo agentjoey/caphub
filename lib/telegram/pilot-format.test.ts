@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import type { MemberItem } from "../members/items";
+import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
+import { formatPilotCard, formatPilotList, PILOT_TEXT, type PilotCardInput } from "./pilot-format";
+
+const CARD: PilotCardInput = {
+  itemId: "itm_1",
+  title: "Claude <Code> & friends",
+  type: "skill",
+  summary: "一个 <b>命令行</b> 工具 & 助手",
+  summaryPoints: [
+    { label: "定位", text: "第一条" },
+    { label: "用法", text: "第二条" },
+    { label: "门槛", text: "第三条" },
+    { label: "备注", text: "第四条" }
+  ],
+  sourceUrl: "https://example.com/a?b=1&c=2"
+};
+
+describe("formatPilotCard", () => {
+  it("bolds the title and escapes every field", () => {
+    const { text } = formatPilotCard(CARD);
+    expect(text).toContain("<b>Claude &lt;Code&gt; &amp; friends</b>");
+    expect(text).toContain("一个 &lt;b&gt;命令行&lt;/b&gt; 工具 &amp; 助手");
+    expect(text).not.toContain("<Code>");
+  });
+
+  it("shows the type label in Chinese", () => {
+    expect(formatPilotCard(CARD).text).toContain("类型：");
+    expect(formatPilotCard(CARD).text).not.toMatch(/类型：skill/);
+  });
+
+  it("shows only the first three summary points", () => {
+    const { text } = formatPilotCard(CARD);
+    expect(text).toContain("第一条");
+    expect(text).toContain("第三条");
+    expect(text).not.toContain("第四条");
+  });
+
+  it("links the source when there is one, escaped", () => {
+    const { text } = formatPilotCard(CARD);
+    expect(text).toContain('<a href="https://example.com/a?b=1&amp;c=2">来源</a>');
+  });
+
+  it("has no source line without a sourceUrl, or with a non-http one", () => {
+    expect(formatPilotCard({ ...CARD, sourceUrl: null }).text).not.toContain("来源");
+    expect(formatPilotCard({ ...CARD, sourceUrl: 'javascript:alert("x")' }).text).not.toContain("来源");
+  });
+
+  it("tolerates null summary and malformed points", () => {
+    const { text } = formatPilotCard({
+      ...CARD, summary: null, summaryPoints: [{ label: 1, text: null }, { label: "", text: "只有正文" }] as never
+    });
+    expect(text).toContain("只有正文");
+  });
+
+  it("never reveals the match method", () => {
+    const { text } = formatPilotCard(CARD);
+    for (const word of ["exact", "anchor", "vector", "new"]) expect(text).not.toContain(word);
+  });
+
+  it("has delete and not-this buttons in one row", () => {
+    const { replyMarkup } = formatPilotCard(CARD);
+    expect(replyMarkup.inline_keyboard).toEqual([[
+      { text: "删除", callback_data: "pd|itm_1" },
+      { text: "不是这个", callback_data: "pn|itm_1" }
+    ]]);
+  });
+
+  it("stays within Telegram's message limit even with huge, escape-heavy fields", () => {
+    const huge = "&<".repeat(5000);
+    const { text } = formatPilotCard({
+      ...CARD, title: huge, summary: huge,
+      summaryPoints: [{ label: huge, text: huge }, { label: "x", text: huge }, { label: "y", text: huge }]
+    });
+    expect(Array.from(text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(text).toMatch(/^<b>/);
+  });
+});
+
+describe("formatPilotList", () => {
+  const item = (id: string, title: string): MemberItem => ({
+    id, entityId: "ent_" + id, captureId: "cap_" + id, createdAt: new Date(), title, type: "skill", card: {}
+  });
+
+  it("numbers the items under an escaped heading", () => {
+    const text = formatPilotList([item("1", "A & B"), item("2", "<C>")], "搜索「<x>」");
+    expect(text.split("\n")[0]).toBe("<b>搜索「&lt;x&gt;」</b>");
+    expect(text).toContain("1. A &amp; B");
+    expect(text).toContain("2. &lt;C&gt;");
+  });
+});
+
+describe("PILOT_TEXT", () => {
+  it("carries the required copy", () => {
+    expect(PILOT_TEXT.full).toBe("试点名额已满，暂时不能注册。");
+    expect(PILOT_TEXT.limited).toBe("今天的验证次数用完了，明天再来。");
+    expect(PILOT_TEXT.verifying).toBe("收到，验证中…");
+    expect(PILOT_TEXT.objectGone).toBe("原图已过期，请重新发一次截图。");
+    for (const fact of ["截图", "链接", "文字", "30 天", "只有你自己", "共享档案", "注册"]) {
+      expect(PILOT_TEXT.intro).toContain(fact);
+    }
+  });
+
+  it("is safe to send with parse_mode HTML", () => {
+    for (const text of Object.values(PILOT_TEXT)) expect(text).not.toMatch(/[<>&]/);
+  });
+});

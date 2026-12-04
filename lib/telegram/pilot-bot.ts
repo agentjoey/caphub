@@ -1,0 +1,279 @@
+import type { Pool } from "pg";
+import type { Pipeline } from "../config";
+import { recordTelegramReceipt, submitCapture } from "../captures/captures";
+import type { CaptureInput } from "../captures/dedupe";
+import { rejectMatch } from "../entities/reject";
+import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, searchMemberItems } from "../members/items";
+import { findMemberByTelegramId, OWNER_MEMBER_ID, registerPilot, type Member } from "../members/members";
+import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, restoreDuplicateItem } from "../members/usage";
+import type { ObjectStore } from "../storage/s3";
+import type { InlineKeyboardMarkup, TelegramApi } from "./api";
+import { downloadTelegramImage } from "./capture";
+import { formatPilotCard, formatPilotList, PILOT_TEXT, REGISTER_BUTTON_TEXT } from "./pilot-format";
+import { classifyPilotUpdate, encodePilotCallback, type PilotUpdate } from "./pilot-router";
+
+// Entry for every Telegram update from a non-owner account (Task 6 routes `not-owner` here).
+// Each member-scoped call passes the member id resolved from `from.id`; nothing here touches the
+// owner's capabilities, commands or buttons.
+
+export interface PilotBotDeps {
+  pool: Pool;
+  api: Pick<TelegramApi, "sendMessage" | "editMessageText" | "answerCallbackQuery" | "getFile" | "downloadFile">;
+  objects: ObjectStore;
+  pipeline: Pipeline;
+  maxMembers: number;
+  dailyLimit: number;
+  log?: (o: Record<string, unknown>) => void;
+}
+
+export type PilotOutcome =
+  | { kind: "ignored"; reason: string }
+  | { kind: "intro" } | { kind: "registered" } | { kind: "full" }
+  | { kind: "blocked" }
+  | { kind: "limited" }
+  | { kind: "submitted"; captureId: string; runId: string }
+  | { kind: "restored"; itemId: string }
+  | { kind: "still-verifying"; captureId: string }
+  | { kind: "listed"; count: number } | { kind: "searched"; count: number }
+  | { kind: "deleted" } | { kind: "rejected"; runId: string }
+  | { kind: "not-found" } | { kind: "object-gone" } | { kind: "help" }
+  | { kind: "failed"; reason: string };
+
+type Actionable = Exclude<PilotUpdate, { kind: "ignored" }>;
+type Submission = Extract<PilotUpdate, { kind: "image" | "url" | "text" }>;
+type Command = Extract<PilotUpdate, { kind: "command" }>;
+type Callback = Extract<PilotUpdate, { kind: "callback" }>;
+
+const LIST_LIMIT = 10;
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function logOf(deps: PilotBotDeps): (o: Record<string, unknown>) => void {
+  return deps.log ?? ((o) => console.error(JSON.stringify(o)));
+}
+
+/** Sends `text` in reply to the update's message. Never throws; returns the sent message id. */
+async function send(
+  deps: PilotBotDeps, update: Actionable, text: string, replyMarkup?: InlineKeyboardMarkup
+): Promise<number | null> {
+  try {
+    const sent = await deps.api.sendMessage({
+      chatId: update.chatId, text, replyToMessageId: update.messageId, ...(replyMarkup ? { replyMarkup } : {})
+    });
+    return typeof sent?.message_id === "number" ? sent.message_id : null;
+  } catch (error) {
+    logOf(deps)({ msg: "pilot reply failed", chatId: update.chatId, error: errorMessage(error) });
+    return null;
+  }
+}
+
+/** Edits the button's message (dropping its keyboard); falls back to a new message. Returns the id now showing `text`. */
+async function editOrSend(deps: PilotBotDeps, update: Callback, text: string): Promise<number | null> {
+  try {
+    await deps.api.editMessageText({ chatId: update.chatId, messageId: update.messageId, text });
+    return update.messageId;
+  } catch (error) {
+    logOf(deps)({ msg: "pilot edit failed", chatId: update.chatId, error: errorMessage(error) });
+    return send(deps, update, text);
+  }
+}
+
+async function answer(deps: PilotBotDeps, update: Callback): Promise<void> {
+  try {
+    await deps.api.answerCallbackQuery({ callbackQueryId: update.callbackId });
+  } catch (error) {
+    logOf(deps)({ msg: "pilot answerCallbackQuery failed", chatId: update.chatId, error: errorMessage(error) });
+  }
+}
+
+async function overLimit(deps: PilotBotDeps, member: Member): Promise<boolean> {
+  return (await countRunsToday(deps.pool, member.id)) >= deps.dailyLimit;
+}
+
+/** Sends the "verifying" receipt and links it to the capture so the result can edit it later. */
+async function sendReceipt(deps: PilotBotDeps, update: Submission, captureId: string): Promise<void> {
+  const messageId = await send(deps, update, PILOT_TEXT.verifying);
+  if (messageId === null) return;
+  try {
+    await recordTelegramReceipt(deps.pool, captureId, { chatId: update.chatId, messageId });
+  } catch (error) {
+    logOf(deps)({ msg: "pilot receipt record failed", captureId, error: errorMessage(error) });
+  }
+}
+
+async function handleStranger(deps: PilotBotDeps, update: Actionable): Promise<PilotOutcome> {
+  if (update.kind === "callback") await answer(deps, update);
+  if (update.kind === "callback" && update.action === "register") {
+    const result = await registerPilot(deps.pool, {
+      telegramUserId: update.from.telegramUserId, displayName: update.from.displayName, maxMembers: deps.maxMembers
+    });
+    if (!result.ok && result.reason === "full") {
+      await editOrSend(deps, update, PILOT_TEXT.full);
+      return { kind: "full" };
+    }
+    await editOrSend(deps, update, PILOT_TEXT.registered);
+    return { kind: "registered" };
+  }
+  await send(deps, update, PILOT_TEXT.intro, {
+    inline_keyboard: [[{ text: REGISTER_BUTTON_TEXT, callback_data: encodePilotCallback("register") }]]
+  });
+  return { kind: "intro" };
+}
+
+async function handleSubmission(deps: PilotBotDeps, member: Member, update: Submission): Promise<PilotOutcome> {
+  // R2: checked before downloading anything.
+  if (await overLimit(deps, member)) {
+    await send(deps, update, PILOT_TEXT.limited);
+    return { kind: "limited" };
+  }
+
+  let input: CaptureInput;
+  if (update.kind === "image") {
+    const image = await downloadTelegramImage(deps.api, update.fileId);
+    if (!image.ok) {
+      await send(deps, update, image.message);
+      return { kind: "failed", reason: image.reason };
+    }
+    input = image.input;
+  } else if (update.kind === "url") {
+    input = { source: "telegram", kind: "url", url: update.url };
+  } else {
+    input = { source: "telegram", kind: "text", text: update.text };
+  }
+
+  const result = await submitCapture(
+    { pool: deps.pool, objects: deps.objects, pipeline: deps.pipeline }, { ...input, memberId: member.id }
+  );
+  if (!result.duplicate) {
+    await sendReceipt(deps, update, result.captureId);
+    // Non-duplicate submissions always queue a run.
+    return { kind: "submitted", captureId: result.captureId, runId: result.runId as string };
+  }
+
+  // R9: a repeat of the member's own capture (captureId is per-member by submitCapture's dedupe).
+  const item = await restoreDuplicateItem(deps.pool, member.id, result.captureId);
+  if (item) {
+    const card = (await getMemberItemCard(deps.pool, member.id, item.id))
+      ?? { itemId: item.id, title: item.title, type: item.type, summary: null, summaryPoints: null, sourceUrl: null };
+    const { text, replyMarkup } = formatPilotCard(card);
+    await send(deps, update, text, replyMarkup);
+    return { kind: "restored", itemId: item.id };
+  }
+  if (await hasActiveRun(deps.pool, result.captureId)) {
+    await send(deps, update, PILOT_TEXT.stillVerifying);
+    return { kind: "still-verifying", captureId: result.captureId };
+  }
+  if (await overLimit(deps, member)) {
+    await send(deps, update, PILOT_TEXT.limited);
+    return { kind: "limited" };
+  }
+  const queued = await queueAnalysisRun(deps.pool, member.id, result.captureId, deps.pipeline);
+  if (!queued) throw new Error(`queueAnalysisRun: capture ${result.captureId} not owned by ${member.id}`);
+  await sendReceipt(deps, update, result.captureId);
+  return { kind: "submitted", captureId: result.captureId, runId: queued.runId };
+}
+
+async function handleCommand(deps: PilotBotDeps, member: Member, update: Command): Promise<PilotOutcome> {
+  if (update.name === "list") {
+    const items = await listMemberItems(deps.pool, member.id, LIST_LIMIT);
+    await send(deps, update, items.length > 0 ? formatPilotList(items, "最近的收藏") : PILOT_TEXT.listEmpty);
+    return { kind: "listed", count: items.length };
+  }
+  if (update.name === "search") {
+    if (update.arg === "") {
+      await send(deps, update, PILOT_TEXT.searchUsage);
+      return { kind: "help" };
+    }
+    const items = await searchMemberItems(deps.pool, member.id, update.arg, LIST_LIMIT);
+    await send(deps, update, items.length > 0 ? formatPilotList(items, `搜索「${update.arg}」`) : PILOT_TEXT.searchEmpty);
+    return { kind: "searched", count: items.length };
+  }
+  // start, help and anything else (including owner-only commands such as /add).
+  await send(deps, update, PILOT_TEXT.help);
+  return { kind: "help" };
+}
+
+async function handleCallback(deps: PilotBotDeps, member: Member, update: Callback): Promise<PilotOutcome> {
+  await answer(deps, update);
+  if (update.action === "register") {
+    await editOrSend(deps, update, PILOT_TEXT.registered);
+    return { kind: "registered" };
+  }
+  // decodePilotCallback guarantees an item id for delete / reject.
+  const itemId = update.itemId as string;
+
+  if (update.action === "delete") {
+    if (!(await deleteMemberItem(deps.pool, member.id, itemId))) {
+      await send(deps, update, PILOT_TEXT.notFound);
+      return { kind: "not-found" };
+    }
+    await editOrSend(deps, update, PILOT_TEXT.deleted);
+    return { kind: "deleted" };
+  }
+
+  // reject ("不是这个")
+  const item = await getMemberItem(deps.pool, member.id, itemId);
+  if (!item) {
+    await send(deps, update, PILOT_TEXT.notFound);
+    return { kind: "not-found" };
+  }
+  // R10: a purged original cannot be re-analysed; no run, not counted.
+  if (await isCaptureObjectPurged(deps.pool, member.id, item.captureId)) {
+    await send(deps, update, PILOT_TEXT.objectGone);
+    return { kind: "object-gone" };
+  }
+  if (await overLimit(deps, member)) {
+    await send(deps, update, PILOT_TEXT.limited);
+    return { kind: "limited" };
+  }
+  const run = await rejectMatch(deps.pool, member.id, itemId);
+  if (!run) {
+    await send(deps, update, PILOT_TEXT.notFound);
+    return { kind: "not-found" };
+  }
+  const messageId = await editOrSend(deps, update, PILOT_TEXT.verifying);
+  if (messageId !== null) {
+    try {
+      await recordTelegramReceipt(deps.pool, item.captureId, { chatId: update.chatId, messageId });
+    } catch (error) {
+      logOf(deps)({ msg: "pilot receipt record failed", captureId: item.captureId, error: errorMessage(error) });
+    }
+  }
+  return { kind: "rejected", runId: run.runId };
+}
+
+/**
+ * Handles one update from a non-owner account. Never throws: any unexpected error is logged,
+ * answered with {@link PILOT_TEXT.failed} (best effort) and returned as `failed`.
+ */
+export async function handlePilotUpdate(deps: PilotBotDeps, raw: unknown): Promise<PilotOutcome> {
+  const update = classifyPilotUpdate(raw);
+  if (update.kind === "ignored") return { kind: "ignored", reason: update.reason };
+
+  try {
+    const member = await findMemberByTelegramId(deps.pool, update.from.telegramUserId);
+    if (!member) return await handleStranger(deps, update);
+    // R1: the owner is routed by chat id before reaching here; never act on the owner row.
+    if (member.role === "owner" || member.id === OWNER_MEMBER_ID) return { kind: "ignored", reason: "owner" };
+    // R11: a blocked member gets no reply at all, not even a callback answer.
+    if (member.status === "blocked") return { kind: "blocked" };
+
+    switch (update.kind) {
+      case "image":
+      case "url":
+      case "text":
+        return await handleSubmission(deps, member, update);
+      case "command":
+        return await handleCommand(deps, member, update);
+      case "callback":
+        return await handleCallback(deps, member, update);
+    }
+  } catch (error) {
+    const reason = errorMessage(error);
+    logOf(deps)({ msg: "handlePilotUpdate failed", chatId: update.chatId, kind: update.kind, error: reason });
+    await send(deps, update, PILOT_TEXT.failed);
+    return { kind: "failed", reason };
+  }
+}

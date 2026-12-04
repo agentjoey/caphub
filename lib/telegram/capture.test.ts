@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handleCapture, publicBaseUrl, type CaptureDeps } from "./capture";
+import { downloadTelegramImage, handleCapture, publicBaseUrl, type CaptureDeps } from "./capture";
 import type { ClassifiedUpdate } from "./router";
 
 function fakePool(existingCapture: { id: string } | null, existingCard: { id: string; title: string } | null) {
@@ -185,5 +185,23 @@ describe("publicBaseUrl", () => {
 
   it("reads PUBLIC_BASE_URL and strips a trailing slash", () => {
     expect(publicBaseUrl({ PUBLIC_BASE_URL: "https://example.com/" })).toBe("https://example.com");
+  });
+});
+
+describe("downloadTelegramImage", () => {
+  it("returns the image input without replying", async () => {
+    const api = fakeApi();
+    expect(await downloadTelegramImage(api, "f1")).toEqual({
+      ok: true, input: { source: "telegram", kind: "image", bytes: PNG_BYTES, mimeType: "image/png" }
+    });
+    expect(sentOf(api)).toHaveLength(0);
+  });
+
+  it("reports a failure with its reply text instead of throwing", async () => {
+    const api = fakeApi({ getFile: async () => { throw new Error("boom"); } });
+    expect(await downloadTelegramImage(api, "f1")).toEqual({
+      ok: false, reason: "download-failed", message: "图片下载失败，请稍后重试"
+    });
+    expect(sentOf(api)).toHaveLength(0);
   });
 });
