@@ -13,6 +13,11 @@ export async function submitCapture(
   deps: { pool: Pool; objects: ObjectStore; pipeline: Pipeline },
   input: CaptureInput & { memberId?: string }
 ): Promise<SubmitResult> {
+  // Temporary tripwire: non-owner captures would enter the owner pipeline and reach the owner
+  // library. A1-2 (AJ-1636) removes this when the pilot pipeline branches by member.
+  if (input.memberId !== undefined && input.memberId !== OWNER_MEMBER_ID) {
+    throw new Error("non-owner captures are not wired yet (AJ-1636)");
+  }
   const memberId = input.memberId ?? OWNER_MEMBER_ID;
   const dedupeKey = dedupeKeyFor(input);
   const objectRef = input.kind === "image" ? await deps.objects.putIfAbsent(input.bytes, input.mimeType) : null;

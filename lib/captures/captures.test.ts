@@ -21,6 +21,13 @@ const objects = {
 } as never;
 
 describe("submitCapture", () => {
+  it("rejects non-owner captures until the pilot pipeline is wired (AJ-1636)", async () => {
+    const { pool, queries } = fakePool(null);
+    await expect(
+      submitCapture({ pool, objects, pipeline: "minimax" }, { source: "telegram", kind: "text", text: "hi", memberId: "mem_pilot" })
+    ).rejects.toThrow("non-owner captures are not wired yet (AJ-1636)");
+    expect(queries).toEqual([]);
+  });
   it("inserts capture and queued run for new text", async () => {
     const { pool, queries } = fakePool(null);
     const out = await submitCapture({ pool, objects, pipeline: "minimax" }, { source: "web", kind: "text", text: "hi" });
@@ -56,7 +63,7 @@ describe("submitCapture", () => {
     expect(insert.values[5]).toBe("  first line\n\tsecond line  ");
   });
   it("scopes dedupe and insert by member, defaulting to the owner", async () => {
-    for (const [memberId, expected] of [["mem_x", "mem_x"], [undefined, "mem_owner"]] as const) {
+    for (const [memberId, expected] of [["mem_owner", "mem_owner"], [undefined, "mem_owner"]] as const) {
       const { pool, queries } = fakePool(null);
       await submitCapture({ pool, objects, pipeline: "minimax" }, { source: "web", kind: "text", text: "hi", memberId });
       const select = queries.find((q) => q.text.startsWith("SELECT id FROM caphub_v2.captures"))!;
