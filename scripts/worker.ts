@@ -21,7 +21,7 @@ import { runTelegramTick, type TelegramLoopDeps } from "../lib/telegram/loop";
 import { runNotifyTick, type NotifyTickDeps } from "../lib/telegram/notify";
 import type { SearchDeps } from "../lib/telegram/search";
 import { EmbedBackoff } from "../lib/worker/embed-backoff";
-import { runEmbedTick } from "../lib/worker/embeddings";
+import { runEmbedTick, runEntityLinkTick } from "../lib/worker/embeddings";
 import { buildWorkerPipelines, runAnalysisLease, selectPipelineDeps } from "../lib/worker/pipelines";
 import { runReviewTick } from "../lib/worker/reviews";
 import { runTick } from "../lib/worker/tick";
@@ -360,6 +360,8 @@ async function main() {
               if (embedBackoff.shouldSkip()) {
                 log({ embedTick: "skipped-backoff" });
                 embedRetryPending = true;
+                // Linking owner cards to entities needs no embed provider: keep it going.
+                await runEntityLinkTick({ pool, docThreshold: config.entityMatchDocThreshold, log });
               } else {
                 try {
                   const embedState = await runEmbedTick({ pool, embed: embedCall, docThreshold: config.entityMatchDocThreshold, log }, controller.signal);

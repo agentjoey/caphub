@@ -51,7 +51,7 @@ export async function runEmbedTick(deps: EmbedTickDeps, signal: AbortSignal): Pr
      LIMIT ${BATCH_SIZE}`
   );
   if (rows.length === 0) {
-    await linkCards(deps);
+    await runEntityLinkTick(deps);
     return "idle";
   }
 
@@ -69,6 +69,8 @@ export async function runEmbedTick(deps: EmbedTickDeps, signal: AbortSignal): Pr
     // fails alone is skipped for this tick (it stays a candidate for the next one).
     if (code !== "INVALID_OUTPUT") {
       deps.log?.({ embed: "failed", code });
+      // Linking needs no provider: cards embedded earlier still get attached.
+      await runEntityLinkTick(deps);
       return "error";
     }
     deps.log?.({ embed: "batch-failed", code, fallback: "per-row" });
@@ -117,13 +119,17 @@ export async function runEmbedTick(deps: EmbedTickDeps, signal: AbortSignal): Pr
     }
   }
   deps.log?.({ embed: "done", written, skipped });
-  await linkCards(deps);
+  await runEntityLinkTick(deps);
   if (written > 0) return "embedded";
   if (embedFailed) return "error";
   return "idle";
 }
 
-async function linkCards(deps: EmbedTickDeps): Promise<void> {
+/**
+ * Attaches already-embedded owner cards to entities (`linkOwnerCards`). Needs no embed provider,
+ * so the worker also calls it while the embed tick is backed off. Failures are only logged.
+ */
+export async function runEntityLinkTick(deps: Pick<EmbedTickDeps, "pool" | "docThreshold" | "log">): Promise<void> {
   if (deps.docThreshold === undefined) return;
   try {
     const linked = await linkOwnerCards(deps.pool, { docThreshold: deps.docThreshold, limit: BATCH_SIZE }, deps.log);
