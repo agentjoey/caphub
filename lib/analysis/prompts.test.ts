@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INTERFACE_TAGS, RESERVED_TAGS } from "./card";
-import { CAPABILITY_TYPE_DEFINITIONS, PROMPTS_STORED_SEPARATELY, PUBLIC_CARD_INSTRUCTIONS, SCORE_RUBRIC, backfillScorePrompt, deepFactsPrompt, deepPlanPrompt, deepSynthesizePrompt, enrichPrompt, pilotReasonPrompt, reasonPrompt, searchQuery, VIDEO_CONTENT_ONLY, videoPrompt, visionPrompt, type EnrichSubject } from "./prompts";
+import { CAPABILITY_TYPE_DEFINITIONS, PROMPTS_STORED_SEPARATELY, PUBLIC_CARD_INSTRUCTIONS, PUBLIC_CARD_OWNER_GUARD, SCORE_RUBRIC, backfillScorePrompt, deepFactsPrompt, deepPlanPrompt, deepSynthesizePrompt, enrichPrompt, pilotReasonPrompt, reasonPrompt, searchQuery, VIDEO_CONTENT_ONLY, videoPrompt, visionPrompt, type EnrichSubject } from "./prompts";
 
 const material = { kind: "text" as const, text: "hello" };
 const scenarios = [
@@ -39,6 +39,13 @@ describe("CAPABILITY_TYPE_DEFINITIONS", () => {
 });
 
 describe("reasonPrompt", () => {
+  it("tells the owner call that public_card is shown to other users and must not mention Joey, the library, overlap or the score; the pilot prompt carries no such sentence", () => {
+    const prompt = reasonPrompt({ material, extraction: null, sources: [], similar: [], existingTags: [], scenarios });
+    expect(PUBLIC_CARD_OWNER_GUARD).toMatch(/Joey.*评分.*库里已有的卡.*编号.*重叠/);
+    expect(prompt).toContain(PUBLIC_CARD_OWNER_GUARD);
+    expect(pilotReasonPrompt({ material, extraction: null, sources: [], scenarios })).not.toContain(PUBLIC_CARD_OWNER_GUARD);
+  });
+
   it("includes the shared capability-type definitions", () => {
     const prompt = reasonPrompt({ material, extraction: null, sources: [], similar: [], existingTags: [], scenarios });
     expect(prompt).toContain(CAPABILITY_TYPE_DEFINITIONS);
@@ -458,7 +465,7 @@ describe("reasonPrompt public card", () => {
     const prompt = reasonPrompt({ material, extraction: null, sources: [], similar: [], existingTags: [], scenarios });
     expect(prompt).toContain(PUBLIC_CARD_INSTRUCTIONS);
     expect(prompt).toContain("ai_related");
-    expect(prompt.endsWith(PUBLIC_CARD_INSTRUCTIONS)).toBe(true);
+    expect(prompt.endsWith(`${PUBLIC_CARD_INSTRUCTIONS}\n\n${PUBLIC_CARD_OWNER_GUARD}`)).toBe(true);
   });
 
   it("on a video, keeps public_card (except verified) to the video content", () => {

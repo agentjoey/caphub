@@ -159,6 +159,9 @@ function promptLocatorsSection(kind: Material["kind"]): string {
 const OPEN_QUESTIONS_INSTRUCTION = "open_questions 列出 0–3 条你看了当前输入后仍无法确定、需要进一步核实的问题，每条不超过 30 字；每条必须是关于这个能力本身的问题（例如「是否需要登录才能用」「免费额度上限是多少」「导出格式有哪些」），不能是关于这次分析过程本身的问题；这些问题会成为下一轮补充调研的检索目标，没有疑问就留空数组，不要为了填满而硬凑。";
 const SOURCE_FACTS_INSTRUCTION = "source_facts 是关于来源的客观事实（repo_url、stars、last_update、license、homepage），只能填写「联网来源」中明确写出的内容；某一项在来源里没有明确出现就留空（不要填、不要猜），禁止推测 star 数与更新时间（last_update）这类你不确定的数字或日期；如果联网来源为空或完全没提到这些事实，source_facts 整体留空对象即可。as_of 填写你依据的来源信息的日期（若来源本身没有日期，可留空）。";
 
+/** Owner-only: the owner reason call sees the library, overlap task and score, and public_card is shared with pilots. */
+export const PUBLIC_CARD_OWNER_GUARD = "public_card 会原样给其他用户看：只写这个东西本身，不要提到 Joey 或任何人、评分与结论、库里已有的卡、卡片编号、重叠关系。";
+
 function publicCardSections(kind: Material["kind"]): string[] {
   return [PUBLIC_CARD_INSTRUCTIONS, kind === "video" ? PUBLIC_CARD_VIDEO_ONLY : ""];
 }
@@ -190,7 +193,8 @@ export function reasonPrompt(input: ReasonMaterial & {
     `score 给这个能力对 Joey 的 AI 价值打 1–5 分整数，${SCORE_RUBRIC}score_reason 用一句不超过 80 字的中文说明打分依据。`,
     OPEN_QUESTIONS_INSTRUCTION,
     SOURCE_FACTS_INSTRUCTION,
-    ...publicCardSections(input.material.kind)
+    ...publicCardSections(input.material.kind),
+    PUBLIC_CARD_OWNER_GUARD
   ].filter(Boolean).join("\n\n");
 }
 
