@@ -117,6 +117,24 @@ describe("handleCommand", () => {
     expect(sent[0]!.text).not.toMatch(/[<>]/);
   });
 
+  it("usage replies escape their placeholders for parse_mode HTML, showing the intended text", async () => {
+    const unescape = (t: string) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const cases: Array<[string, string]> = [
+      ["add", "用法：/add <文字>，或回复一条消息发送 /add 投递"],
+      ["find", "用法：/find <关键词>，直接打字也可以搜索"],
+      ["block", "用法：/block <成员 id 或 Telegram id>，成员列表见 /members"],
+      ["unblock", "用法：/unblock <成员 id 或 Telegram id>，成员列表见 /members"]
+    ];
+    for (const [name, intended] of cases) {
+      const { pool } = fakePool();
+      const { api, sent } = fakeApi();
+      await handleCommand({ pool, api, config }, { ...base, name, arg: "" });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.text).not.toMatch(/[<>]/);
+      expect(unescape(sent[0]!.text)).toBe(intended);
+    }
+  });
+
   it("/find with no argument replies with usage instead of searching", async () => {
     const { pool } = fakePool();
     const { api, sent } = fakeApi();

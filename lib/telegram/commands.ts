@@ -27,12 +27,14 @@ const HELP_TEXT = [
   "· /unblock 成员 id 或 Telegram id = 恢复试点成员"
 ].join("\n");
 
-const ADD_USAGE_TEXT = "用法：/add <文字>，或回复一条消息发送 /add 投递";
-const FIND_USAGE_TEXT = "用法：/find <关键词>，直接打字也可以搜索";
+// Replies go out with parse_mode HTML, so the `<placeholder>` in usage texts must be escaped
+// (a raw one is rejected as an unsupported tag and the reply is lost).
+const ADD_USAGE_TEXT = escapeHtml("用法：/add <文字>，或回复一条消息发送 /add 投递");
+const FIND_USAGE_TEXT = escapeHtml("用法：/find <关键词>，直接打字也可以搜索");
 const NO_PENDING_TEXT = "目前没有待处理的卡片";
 const UNKNOWN_COMMAND_TEXT = "不认识这个命令，发送 /help 看看能做什么";
-const BLOCK_USAGE_TEXT = "用法：/block <成员 id 或 Telegram id>，成员列表见 /members";
-const UNBLOCK_USAGE_TEXT = "用法：/unblock <成员 id 或 Telegram id>，成员列表见 /members";
+const BLOCK_USAGE_TEXT = escapeHtml("用法：/block <成员 id 或 Telegram id>，成员列表见 /members");
+const UNBLOCK_USAGE_TEXT = escapeHtml("用法：/unblock <成员 id 或 Telegram id>，成员列表见 /members");
 const NO_PILOT_MEMBERS_TEXT = "还没有试点成员";
 const CANNOT_BLOCK_OWNER_TEXT = "不能停用 owner";
 const MEMBER_NOT_FOUND_TEXT = "没找到这个成员";
