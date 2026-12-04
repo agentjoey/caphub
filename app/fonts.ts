@@ -14,7 +14,7 @@ const generalSans = localFont({
 });
 
 const plexMono = IBM_Plex_Mono({
-  weight: ["400", "500", "600"],
+  weight: ["400", "500"],
   subsets: ["latin"],
   variable: "--font-plex-mono",
   display: "swap"

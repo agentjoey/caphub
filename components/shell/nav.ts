@@ -1,5 +1,5 @@
 export const NAV_ITEMS = [
-  { href: "/", label: "桌面" },
+  { href: "/", label: "投递" },
   { href: "/review", label: "Review" },
   { href: "/library", label: "能力库" }
 ] as const;
