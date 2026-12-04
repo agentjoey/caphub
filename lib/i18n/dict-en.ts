@@ -15,11 +15,10 @@ export const dictEn: Dict = {
   },
   labels: {
     type: { skill: "Skill", experience: "Experience", plugin: "Plugin", prompt: "Prompt", tool: "Tool", model: "Model", other: "Other" },
-    usage: { integrate: "Integrate directly", reference: "Reference only" },
+    usage: { integrate: "Integrate directly", reference: "Reference" },
     verdict: { keep: "Keep", discard: "Discard", pending: "Pending" },
     verdictBy: { auto: "Auto", human: "Human" },
     runState: { queued: "Queued", running: "Analyzing", done: "Filed", failed: "Failed" },
-    progress: { todo: "Not started", planned: "Planned", building: "Building", done: "Done", dropped: "Dropped" },
     status: { active: "Active", deprecated: "Deprecated", superseded: "Superseded" },
     errors: {
       OBJECT_UNAVAILABLE: "Original image expired, cannot rerun",
@@ -106,7 +105,6 @@ export const dictEn: Dict = {
     filters: "Filters",
     filtersCount: "Filters · {count}",
     filterGroupStatus: "Status",
-    filterGroupProgress: "Build progress",
     filterGroupScenario: "Scenarios",
     removeFilter: "Remove filter: {label}",
     clearAll: "Clear all",
@@ -117,7 +115,6 @@ export const dictEn: Dict = {
     title: "Library",
     subtitle: "{count} capabilities total",
     pendingStat: "Pending review",
-    toBuildStat: "To build",
     searchPlaceholder: "Search capabilities…",
     searchAria: "Search capabilities",
     searchButton: "Search",
@@ -226,20 +223,6 @@ export const dictEn: Dict = {
     ignore: "Ignore",
     genericError: "Something went wrong, please retry"
   },
-  progressControl: {
-    title: "Self-build progress",
-    stateLegend: "Progress",
-    linkLabel: "Related link",
-    linkPlaceholder: "https://…",
-    linkHint: "Repo, issue or note for your build — optional",
-    save: "Save progress",
-    saving: "Saving…",
-    startBuilding: "Start building",
-    genericError: "Something went wrong, please retry"
-  },
-  buildNotes: {
-    title: "Build notes"
-  },
   detailActions: {
     keep: "Keep",
     discard: "Discard",
@@ -326,10 +309,6 @@ export const dictEn: Dict = {
     objectExpired: "Original image expired, cannot rerun",
     alreadyQueued: "Already queued or being analyzed",
     reviewInProgress: "Review already in progress",
-    progressInvalid: "Invalid progress state",
-    progressLinkInvalid: "Link must start with http:// or https://",
-    progressNotReference: "Only reference cards track self-build progress",
-    progressNotKept: "Only kept cards track progress",
     statusNoteInvalid: "Note is too long",
     statusSupersededByRequired: "Marking superseded requires the replacing card's serial",
     statusSupersededByNotAllowed: "The replacing card's serial is only allowed when marking superseded",

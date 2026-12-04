@@ -1,11 +1,9 @@
 import type { Pool } from "pg";
 import type { CapabilityType, DeepAnalysis, SummaryPoint } from "../analysis/card";
 import { loadScenarios } from "../analysis/scenarios";
-import type { Progress } from "../library/labels";
-import { SELF_BUILD_PROGRESS } from "../library/queries";
 import type { InlineKeyboardMarkup, TelegramApi } from "./api";
 import { TelegramError } from "./errors";
-import { formatDeepSummary, formatResult, type DecidedCardInput, type FailedCardInput, type FormatCardInput, type TodoCardInput } from "./format";
+import { formatDeepSummary, formatResult, type DecidedCardInput, type FailedCardInput, type FormatCardInput } from "./format";
 
 const BATCH_SIZE = 10;
 
@@ -26,8 +24,6 @@ export interface Candidate {
   /** AI value score 1–5, or null for a card scored before M3.5's backfill — never rendered as a 0. */
   score: number | null;
   scoreReason: string | null;
-  /** Self-build progress — only meaningful for `usage = 'reference'` cards (see setProgress). */
-  progress: Progress;
   verdict: "keep" | "discard" | "pending";
   updatedAt: Date;
   telegramChatId: string | null;
@@ -112,12 +108,6 @@ function dbErrorCode(error: unknown): string | undefined {
  */
 export function buildFormatInput(candidate: Candidate, scenarioLabel: Map<string, string>): FormatCardInput {
   if (candidate.runState === "failed") {
-    // ...unless the card is a self-build candidate. Replacing one
-    // of those with the bare 「分析失败」 card drops its 进度 line and its progress buttons — and
-    // because this push EDITS the card's stored Telegram message, it would also overwrite a
-    // self-build card the owner is looking at. Such a card keeps its self-build rendering and only
-    // gains a muted note about the failed run.
-    if (isSelfBuildCard(candidate)) return buildTodoFormatInput(candidate, scenarioLabel);
     const input: FailedCardInput = { status: "failed", id: candidate.id, updatedAt: candidate.updatedAt.toISOString(), errorCode: candidate.errorCode };
     return input;
   }
@@ -143,43 +133,6 @@ export function buildFormatInput(candidate: Candidate, scenarioLabel: Map<string
 }
 
 /**
- * Builds a self-build card's `formatResult` input (see format.ts's `formatTodo`) from a
- * candidate — used by decide.ts to re-render a self-build card in place after a progress-button
- * press (see `handleProgress`). Unlike {@link buildFormatInput}, this never branches on
- * `runState`/`verdict`: a self-build card is, by construction, already a kept `usage='reference'`
- * card with a self-build `progress` to show.
- */
-export function buildTodoFormatInput(candidate: Candidate, scenarioLabel: Map<string, string>): TodoCardInput {
-  return {
-    status: "todo",
-    lastRunError: candidate.runState === "failed" ? candidate.errorCode : undefined,
-    id: candidate.id,
-    title: candidate.title,
-    type: candidate.type,
-    summary: candidate.summary,
-    summaryPoints: candidate.summaryPoints ?? [],
-    tags: candidate.tags,
-    scenarioLabels: candidate.scenarios.map((slug) => scenarioLabel.get(slug) ?? slug),
-    serial: candidate.serial,
-    score: candidate.score,
-    scoreReason: candidate.scoreReason,
-    progress: candidate.progress,
-    deepAnalyzed: candidate.deepAnalyzed ?? false,
-    updatedAt: candidate.updatedAt.toISOString()
-  };
-}
-
-/**
- * True for a kept, `usage='reference'` card still in the self-build pipeline (todo/planned/
- * building) — wider than the 待自研 list (see {@link SELF_BUILD_PROGRESS}), so a card whose
- * self-build is already underway still gets its progress line/buttons on a failed rerun instead
- * of the bare 分析失败 card.
- */
-function isSelfBuildCard(candidate: Candidate): boolean {
-  return candidate.verdict === "keep" && candidate.usage === "reference" && SELF_BUILD_PROGRESS.includes(candidate.progress);
-}
-
-/**
  * Column list + join shared by every query that loads a `Candidate` row, so
  * {@link selectCandidates} (batch, unnotified) and {@link loadCandidateById} (single row, by id,
  * regardless of notified state — used by decide.ts to render a card back into a Telegram
@@ -188,7 +141,7 @@ function isSelfBuildCard(candidate: Candidate): boolean {
 const CANDIDATE_COLUMNS = `cb.id, cb.capture_id AS "captureId", cb.title, cb.type, cb.usage,
             cb.suggested_verdict AS "suggestedVerdict", cb.suggested_reason AS "suggestedReason",
             cb.summary, cb.summary_points AS "summaryPoints", cb.tags, cb.scenarios, cb.serial, cb.score, cb.score_reason AS "scoreReason",
-            cb.progress, cb.verdict, cb.updated_at AS "updatedAt",
+            cb.verdict, cb.updated_at AS "updatedAt",
             (cb.deep_analysis IS NOT NULL) AS "deepAnalyzed",
             c.telegram_chat_id AS "telegramChatId", c.telegram_message_id AS "telegramMessageId",
             lr.state AS "runState", lr.error_code AS "errorCode"`;

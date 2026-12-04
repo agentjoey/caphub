@@ -1,8 +1,8 @@
 # Agent 接入 Caphub
 
 Caphub 在 `POST https://caphub.agentjoey.ai/api/mcp` 上暴露一个远程 MCP server，供
-claude / codex / opencode 等 agent 查询与回写 Joey 的能力库。鉴权走 Cloudflare Access
-service token，业务逻辑与 web / Telegram 入口共用同一套查询与乐观锁（见
+claude / codex / opencode 等 agent 只读查询 Joey 的能力库。鉴权走 Cloudflare Access
+service token，业务逻辑与 web / Telegram 入口共用同一套查询（见
 [`docs/superpowers/specs/2026-09-21-caphub-v2-agent-access-design.md`](./superpowers/specs/2026-09-21-caphub-v2-agent-access-design.md)）。
 
 ## 前置条件
@@ -67,7 +67,7 @@ claude mcp add --scope user --transport http caphub https://caphub.agentjoey.ai/
 claude mcp list          # 应显示 caphub ✔ Connected
 ```
 
-或在会话里输入 `/mcp`，能看到 caphub 及其七个工具。
+或在会话里输入 `/mcp`，能看到 caphub 及其四个工具。
 
 ### Codex CLI
 
@@ -166,35 +166,26 @@ Codex 也支持 `env_http_headers`，从环境变量取值而不是把值写进�
 强制要求 SSE（GET 一个事件流），这个 endpoint 对它不可用——遇到时退路是本地起一个很薄的
 stdio 代理转发到同一个接口，本期没做。
 
-## 什么时候用它，什么时候回写
+## 什么时候用它
 
 把下面这段原样贴进全局 `CLAUDE.md`（或等价的 agent 指令文件）：
 
 ```markdown
 ## Caphub 能力库
 开始一个新功能、做技术选型、或者怀疑"这事是不是已经有现成方案"时，先用 caphub 的
-`search_capabilities` 查一下 Joey 的能力库。库里标为"参考自研"的能力，如果你按它动手实现了，
-完成后用 `set_build_progress` 回写进度、仓库链接和一段实现笔记（踩了什么坑、与原能力的差异）。
-不要用它做裁决、改分类或删除——那些只有 Joey 能做。
+`search_capabilities` 查一下 Joey 的能力库。它只读：裁决、改分类、删除只有 Joey 能做。
 ```
 
-## 七个工具
+## 四个工具
 
 一句话说明，逐字取自 `lib/mcp/schema.ts` 里各工具的 `description`（已发布进 `tools/list`）：
 
 | 工具 | 一句话说明 |
 |---|---|
 | `search_capabilities` | 用自然语言在 Joey 的能力库里找相关能力（技能 / 工具 / 模型 / 提示词 / 经验）。开始做一个新功能、选型、或者怀疑"这事是不是已经有现成方案"时先查这里。 |
-| `get_capability` | 按编号（如 SKL-0031 或 #31）取一张卡片的完整详情，包括 playbook、来源事实、开放问题和已有的自建笔记。已经从搜索里拿到编号、要看具体怎么用之前调用这个。 |
-| `list_to_build` | 列出还在等待自建、尚未开始的卡片（progress 为 todo / planned）。一旦标记为 building 就会从这个列表移除。想知道"接下来该做什么"时用这个。 |
+| `get_capability` | 按编号（如 SKL-0031 或 #31）取一张卡片的完整详情，包括 playbook、来源事实、开放问题和深度分析。已经从搜索里拿到编号、要看具体怎么用之前调用这个。 |
 | `list_recent` | 列出最近新增的、已保留且生效中的卡片。想看看库里最近多了什么时用这个。 |
-| `get_stats` | 取库的整体统计（按类型计数、标签数、待处理数、待自建数）。想要一个总览数字而不是列表时用这个。 |
-| `set_build_progress` | 把一张卡片的自建进度改为 building / done / dropped（todo / planned 是人来排期，agent 不能设置）。可选地同时附一条笔记。开始/完成/放弃自建一个能力时调用。 |
-| `append_build_note` | 给一张卡片追加一条自建笔记，不改变进度。记录调研发现、遇到的坑等，用这个而不是 set_build_progress。 |
-
-`set_build_progress` 的 `progress` 参数只接受 `building` / `done` / `dropped`；传
-`todo` 或 `planned` 会被拒绝（这是设计使然，不是 bug）——排期是 Joey 的动作，不是 agent 的，
-不要重试。
+| `get_stats` | 取库的整体统计（按类型计数、标签数、待处理数）。想要一个总览数字而不是列表时用这个。 |
 
 ## 排障：收到 401
 

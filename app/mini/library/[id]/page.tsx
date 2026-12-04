@@ -1,7 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { NO_OVERLAP } from "../../../../lib/analysis/card";
 import { AnalysisDetails } from "../../../../components/capability/analysis-details";
-import { BuildNotes } from "../../../../components/capability/build-notes";
 import { CollapsedCapturePreview } from "../../../../components/capability/capture-preview";
 import { DeepAnalysisSection } from "../../../../components/capability/deep-analysis";
 import { OpenQuestions } from "../../../../components/capability/open-questions";
@@ -36,7 +35,7 @@ export const dynamic = "force-dynamic";
  *
  * Content order is task-4-brief.md's mobile order (not the desktop's two-column layout):
  * 深度分析（若有）置顶 → 结构化摘要 → 价值信号 → 待核实 → 怎么用 → 来源事实 → 写操作 →
- * 自研进度与笔记 → 有效性状态 / 疑似重复 → 复核意见 / 同步状态 → 原始投递（折叠）→ 分析详情（折叠）。
+ * 有效性状态 / 疑似重复 → 复核意见 / 同步状态 → 原始投递（折叠）→ 分析详情（折叠）。
  */
 export default async function MiniDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -140,13 +139,9 @@ export default async function MiniDetailPage({ params }: { params: Promise<{ id:
         type={detail.type}
         usage={detail.usage}
         tags={detail.tags}
-        progress={detail.usage === "reference" ? detail.progress : null}
-        progressLink={detail.progressLink}
         allowDelete
         locale={locale}
       />
-
-      <BuildNotes notes={detail.buildNotes} locale={locale} />
 
       {overlap.relation !== "none" && (
         <OverlapNotice id={detail.id} updatedAt={detail.updatedAt} overlap={overlap} locale={locale} />

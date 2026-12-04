@@ -14,7 +14,7 @@ const row = {
   id: "cab_1", captureId: "cap_1", title: "Scrapling 自适应爬虫框架", type: "skill", summary: "一个会自己适应页面结构变化的 Python 爬虫库。",
   summaryPoints: [], signals: [], suggestedVerdict: "keep", suggestedReason: "", confidence: 0.9, verdict: "keep", verdictBy: "auto",
   usage: "integrate", tags: ["web-scraping", "python", "crawler", "automation"], serial: 12, scenarios: [], score: 4, scoreReason: "成熟",
-  progress: "todo", status: "active", hasDeepAnalysis: false, createdAt: "2026-09-19T00:00:00.000Z", updatedAt: "2026-09-19T00:00:00.000Z",
+  status: "active", hasDeepAnalysis: false, createdAt: "2026-09-19T00:00:00.000Z", updatedAt: "2026-09-19T00:00:00.000Z",
   capture: { kind: "image", objectKey: "sha256/ab/" + "a".repeat(64), thumbKey: null, text: null, url: null }
 } as const;
 

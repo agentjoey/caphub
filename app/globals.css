@@ -505,8 +505,7 @@ body {
 .badge--keep { background: var(--green-soft); border: 1px solid var(--green-border); color: var(--green); }
 .badge--discard { background: var(--rust-soft); border: 1px solid var(--rust-border); color: var(--rust); }
 .badge--pending { background: var(--amber-soft); border: 1px solid var(--amber-border); color: var(--amber-text); }
-.badge--type, .badge--usage, .badge--progress { background: transparent; border: 1px solid var(--hairline-strong); color: var(--ink-muted); }
-.badge--progress-done { border-color: var(--hairline); color: var(--ink-faint); }
+.badge--type, .badge--usage { background: transparent; border: 1px solid var(--hairline-strong); color: var(--ink-muted); }
 .badge--auto { background: var(--paper-recessed); border: 1px solid var(--hairline); color: var(--ink-faint); }
 .badge--status-deprecated { background: var(--rust-soft); border: 1px solid var(--rust-border); color: var(--rust); }
 .badge--status-superseded { background: var(--paper-recessed); border: 1px solid var(--hairline-strong); color: var(--ink-muted); text-decoration: none; }
@@ -515,7 +514,7 @@ a.badge--status-superseded:hover { border-color: var(--ink); }
 
 /* Tags: mono, pill-shaped, recessed — machine-ish labels. */
 .tag { display: inline-flex; padding: 0 10px; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 21px; color: var(--ink-muted); background: var(--paper-recessed); border: 1px solid var(--hairline-faint); border-radius: var(--radius-pill); }
-/* Quiet strip (library list rows): outline only, faint ink — the row's score and progress
+/* Quiet strip (library list rows): outline only, faint ink — the row's score and usage
    badges stay its loudest marks (M3.8 decision 4). */
 .tag-list--quiet .tag { background: transparent; border-color: var(--hairline-faint); color: var(--ink-faint); }
 .tag--more { font-variant-numeric: tabular-nums; }
@@ -835,13 +834,6 @@ a.badge--status-superseded:hover { border-color: var(--ink); }
 .source-facts dd.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .source-facts a { color: var(--ink-muted); }
 .source-facts__as-of { margin-top: var(--space-3); color: var(--ink-faint); font-size: var(--text-xs); }
-.segmented { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.segmented .btn[aria-pressed="true"] { color: var(--amber-text); background: var(--amber-soft); border-color: var(--amber-border); }
-.progress-control__link { display: block; margin-top: var(--space-4); font-size: var(--text-sm); font-weight: 600; }
-.progress-control input { width: 100%; min-width: 0; margin-top: var(--space-2); padding: 8px 10px; color: var(--ink); background: var(--paper); border: 1px solid var(--hairline-strong); border-radius: var(--radius-md); font: inherit; font-size: var(--text-sm); }
-.progress-control__hint { margin-top: 6px; color: var(--ink-faint); font-size: var(--text-xs); }
-.progress-control > .btn--primary { margin-top: var(--space-4); }
-.progress-control .inline-error { margin-top: var(--space-3); }
 .status-control__buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .status-control__supersede { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .status-control__supersede label { font-size: var(--text-sm); font-weight: 600; }
@@ -973,13 +965,6 @@ a.video-moments__t:hover { color: var(--ink); }
 .deep-analysis__cost { color: var(--ink-faint); font-size: var(--text-xs); }
 .deep-analysis .notice, .deep-analysis .inline-error { margin-top: var(--space-3); }
 
-/* Build notes (M4): append-only notes an external agent writes back after self-building a
-   capability. A plain list, newest first — author/time are secondary metadata, so they sit
-   faint and small above each note's text. */
-.build-notes__list { display: flex; flex-direction: column; gap: var(--space-4); }
-.build-notes__list li + li { padding-top: var(--space-4); border-top: 1px solid var(--hairline); }
-.build-notes__meta { margin-bottom: 4px; color: var(--ink-faint); font-size: var(--text-xs); }
-.build-notes__text { max-width: var(--measure); font-size: var(--text-sm); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /*
  * Touch targets (audits 2026-09-24): on a coarse pointer — the Mini App, and the web app opened

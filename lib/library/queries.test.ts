@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listLibrary, listPending, listTodoCapabilities, libraryStats, scenarioStats, allTags, getCapabilityDetail, buildVideoDetail, PAGE_SIZE, SEMANTIC_MIN, TO_BUILD_PROGRESS, TODO_PROGRESS } from "./queries";
+import { listLibrary, listPending, libraryStats, scenarioStats, allTags, getCapabilityDetail, buildVideoDetail, PAGE_SIZE, SEMANTIC_MIN } from "./queries";
 
 function recorder(rows: unknown[][]) {
   const calls: Array<{ text: string; values: unknown[] }> = [];
@@ -15,23 +15,6 @@ describe("library queries", () => {
     expect(calls[0].text).toMatch(/cb\.deleted_at IS NULL/);
     expect(calls[0].text).toMatch(/ORDER BY cb\.created_at DESC/);
     expect(calls[0].values).toEqual([PAGE_SIZE, PAGE_SIZE]);
-  });
-  it("listTodoCapabilities filters kept, reference-only cards not yet started (todo/planned — building excluded), paged", async () => {
-    const { pool, calls } = recorder([[], [{ total: "0" }]]);
-    await listTodoCapabilities(pool, { page: 1 });
-    expect(calls[0].text).toMatch(/cb\.verdict = 'keep'/);
-    expect(calls[0].text).toMatch(/cb\.deleted_at IS NULL/);
-    expect(calls[0].text).toMatch(/cb\.usage = 'reference'/);
-    expect(calls[0].text).toMatch(/cb\.progress = ANY\(\$1\)/);
-    expect(calls[0].values).toEqual([TODO_PROGRESS, PAGE_SIZE, 0]);
-    expect(TODO_PROGRESS).toEqual(["todo", "planned"]);
-    // The card's "last run" is its ANALYSIS run — a failed deep dive must not add a
-    // 上次分析失败 note to a /todo card (M3.6 fix round 2).
-    expect(calls[0].text).toMatch(/WHERE capture_id = cb\.capture_id AND kind = 'analysis'/);
-    // A deprecated/superseded reference card must not show up in /todo -- the 待自研 tile
-    // (libraryStats' toBuild) is already scoped to status='active', so without this the tile
-    // and the Telegram list would disagree (M3.6 final-review fix).
-    expect(calls[0].text).toMatch(/cb\.status = 'active'/);
   });
   it("listLibrary defaults to keep and applies search/type/tag/usage filters as parameters", async () => {
     const { pool, calls } = recorder([[], [{ total: "0" }]]);
@@ -84,15 +67,6 @@ describe("library queries", () => {
     expect(calls[0].text).toMatch(/cb\.scenarios && \$\d+::text\[\]/);
     expect(calls[0].values).toEqual(expect.arrayContaining([["coding", "writing"]]));
   });
-  it("listLibrary filters by progress via ANY, pinned to usage='reference' in SQL so an integrate card (which defaults to progress='todo' with no self-build meaning) can never match a progress filter", async () => {
-    const { pool, calls } = recorder([[], [{ total: "0" }]]);
-    await listLibrary(pool, { progress: ["todo", "planned"], page: 1 });
-    // The usage restriction must be ANDed into the same clause as the progress check (not left to
-    // the caller to also pass usage='reference') so every caller — UI, future Telegram — gets the
-    // same semantics regardless of whether it separately filters on usage.
-    expect(calls[0].text).toMatch(/cb\.usage = 'reference' AND cb\.progress = ANY\(\$\d+\)/);
-    expect(calls[0].values).toEqual(expect.arrayContaining([["todo", "planned"]]));
-  });
   it("listLibrary with a serial-shaped q returns only that serial, no scoring", async () => {
     const { pool, calls } = recorder([[], [{ total: "0" }]]);
     await listLibrary(pool, { q: "SKL-0012", page: 1 });
@@ -108,7 +82,7 @@ describe("library queries", () => {
     const { text, values } = calls[0];
     expect(text).toMatch(/1 - \(cb\.embedding <=> \$\d+::vector\)/);
     expect(text).toMatch(/cb\.scenarios && \$\d+::text\[\]/);
-    expect(text).toMatch(/cb\.title ILIKE \$\d+ OR cb\.summary ILIKE \$\d+ OR cb\.summary_points::text ILIKE \$\d+ OR cb\.build_notes::text ILIKE \$\d+ OR EXISTS \(SELECT 1 FROM unnest\(cb\.tags\) tg WHERE tg ILIKE \$\d+\)/);
+    expect(text).toMatch(/cb\.title ILIKE \$\d+ OR cb\.summary ILIKE \$\d+ OR cb\.summary_points::text ILIKE \$\d+ OR EXISTS \(SELECT 1 FROM unnest\(cb\.tags\) tg WHERE tg ILIKE \$\d+\)/);
     expect(text).toMatch(/ORDER BY \(COALESCE\(CASE WHEN cb\.embedding IS NOT NULL/);
     expect(text).toMatch(new RegExp(`>= \\$\\d+`));
     expect(values).toEqual(expect.arrayContaining(["[0.1,0.2]", "web scraping", "%web scraping%", ["data"], SEMANTIC_MIN]));
@@ -117,23 +91,16 @@ describe("library queries", () => {
     const { pool, calls } = recorder([[], [{ total: "0" }]]);
     await listLibrary(pool, { q: "仅存在于要点中的词", page: 1 });
     const { text, values } = calls[0];
-    const ilikeMatch = text.match(/cb\.title ILIKE \$(\d+) OR cb\.summary ILIKE \$(\d+) OR cb\.summary_points::text ILIKE \$(\d+) OR cb\.build_notes::text ILIKE \$(\d+) OR EXISTS \(SELECT 1 FROM unnest\(cb\.tags\) tg WHERE tg ILIKE \$(\d+)\)/);
+    const ilikeMatch = text.match(/cb\.title ILIKE \$(\d+) OR cb\.summary ILIKE \$(\d+) OR cb\.summary_points::text ILIKE \$(\d+) OR EXISTS \(SELECT 1 FROM unnest\(cb\.tags\) tg WHERE tg ILIKE \$(\d+)\)/);
     expect(ilikeMatch).not.toBeNull();
-    const [, titleIdx, summaryIdx, pointsIdx, notesIdx, tagsIdx] = ilikeMatch!;
-    // Same escaped `%q%` parameter as the title/summary/points/tags legs — one ILIKE value, five columns.
+    const [, titleIdx, summaryIdx, pointsIdx, tagsIdx] = ilikeMatch!;
+    // Same escaped `%q%` parameter as the title/summary/points/tags legs — one ILIKE value, four columns.
     expect(pointsIdx).toBe(titleIdx);
     expect(pointsIdx).toBe(summaryIdx);
-    expect(pointsIdx).toBe(notesIdx);
     expect(pointsIdx).toBe(tagsIdx);
     expect(values[Number(pointsIdx) - 1]).toBe("%仅存在于要点中的词%");
     // No ranking change beyond the existing ILIKE-hit weight — a point-only match still scores +0.15, not more.
-    expect(text).toMatch(/CASE WHEN \(cb\.title ILIKE \$\d+ OR cb\.summary ILIKE \$\d+ OR cb\.summary_points::text ILIKE \$\d+ OR cb\.build_notes::text ILIKE \$\d+ OR EXISTS \(SELECT 1 FROM unnest\(cb\.tags\) tg WHERE tg ILIKE \$\d+\)\) THEN 0\.15 ELSE 0 END/);
-  });
-  it("matches a Chinese word that only appears in a build note", async () => {
-    const { pool, calls } = recorder([[], [{ total: "0" }]]);
-    await listLibrary(pool, { q: "踩坑", page: 1 });
-    // simple 配置会把一整串中文切成一个 token，中文搜索实际靠的是 ILIKE 这条腿
-    expect(calls[0].text).toMatch(/cb\.build_notes::text ILIKE \$\d+/);
+    expect(text).toMatch(/CASE WHEN \(cb\.title ILIKE \$\d+ OR cb\.summary ILIKE \$\d+ OR cb\.summary_points::text ILIKE \$\d+ OR EXISTS \(SELECT 1 FROM unnest\(cb\.tags\) tg WHERE tg ILIKE \$\d+\)\) THEN 0\.15 ELSE 0 END/);
   });
   it("listLibrary's hybrid score adds a small score weight only when cb.score is not null", async () => {
     const { pool, calls } = recorder([[], [{ total: "0" }]]);
@@ -180,22 +147,18 @@ describe("library queries", () => {
     expect(calls[0].text).toMatch(/unnest\(tags\)/);
     expect(tags).toEqual([{ name: "python", count: 3 }, { name: "cli", count: 1 }]);
   });
-  it("libraryStats counts kept by type, distinct tags of kept, pending, and to-build (reference, todo/planned — building excluded)", async () => {
-    const { pool, calls } = recorder([[{ type: "skill", n: "3" }, { type: "prompt", n: "1" }], [{ n: "7" }], [{ n: "2" }], [{ n: "5" }]]);
+  it("libraryStats counts kept by type, distinct tags of kept, and pending", async () => {
+    const { pool, calls } = recorder([[{ type: "skill", n: "3" }, { type: "prompt", n: "1" }], [{ n: "7" }], [{ n: "2" }]]);
     const s = await libraryStats(pool);
     expect(s.byType.skill).toBe(3);
     expect(s.byType.experience).toBe(0);
     expect(s.total).toBe(4);
     expect(s.tagCount).toBe(7);
     expect(s.pending).toBe(2);
-    expect(s.toBuild).toBe(5);
-    const toBuildCall = calls[3];
-    expect(toBuildCall.text).toMatch(/usage = 'reference'/);
-    expect(toBuildCall.text).toMatch(/progress = ANY\(\$1\)/);
-    expect(toBuildCall.values).toEqual([TO_BUILD_PROGRESS]);
+    expect(s).not.toHaveProperty("toBuild");
+    expect(calls).toHaveLength(3);
     expect(calls[0].text).toMatch(/status = 'active'/);
     expect(calls[1].text).toMatch(/status = 'active'/);
-    expect(toBuildCall.text).toMatch(/status = 'active'/);
   });
   it("list queries fetch only the prompt count, never the verbatim prompt text", async () => {
     // Up to 20 prompts x 20k chars per card: the list/Review rows only need the count
@@ -207,14 +170,6 @@ describe("library queries", () => {
     const pending = recorder([[], [{ total: "0" }]]);
     await listPending(pending.pool, { page: 1 });
     expect(pending.calls[0].text).not.toMatch(/cb\.prompts,/);
-  });
-  it("list queries leave out the append-only build notes; only the detail page loads them", async () => {
-    const { pool, calls } = recorder([[], [{ total: "0" }]]);
-    await listLibrary(pool, { page: 1 });
-    expect(calls[0].text).not.toMatch(/cb\.build_notes AS "buildNotes"/);
-    const detail = recorder([[]]);
-    await getCapabilityDetail(detail.pool, "cab_x");
-    expect(detail.calls[0].text).toMatch(/cb\.build_notes AS "buildNotes"/);
   });
   it("getCapabilityDetail selects the full verbatim prompts", async () => {
     const { pool, calls } = recorder([[]]);

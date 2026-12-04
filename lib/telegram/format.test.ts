@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { errorLabel } from "../library/labels";
 import { decodeDecision } from "./router";
-import { formatDeepSummary, formatResult, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput, type FailedCardInput, type TodoCardInput } from "./format";
+import { formatDeepSummary, formatResult, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput, type FailedCardInput } from "./format";
 import type { DeepAnalysis } from "../analysis/card";
 
 const base: DecidedCardInput = {
@@ -246,85 +246,6 @@ describe("formatResult — defensive message-length cap", () => {
   });
 });
 
-const todoBase: TodoCardInput = {
-  status: "todo",
-  id: "cab_deadbeefcafef00d",
-  title: "示例标题",
-  type: "skill",
-  summary: "这是一段摘要。",
-  tags: ["rag", "web-scraping"],
-  scenarioLabels: ["编程", "自动化"],
-  serial: 7,
-  score: 4,
-  scoreReason: "生态成熟",
-  progress: "todo",
-  updatedAt: "2026-09-20T00:00:00.000Z"
-};
-
-describe("formatResult — todo", () => {
-  it("renders 总结/场景·标签/进度/评分 as paragraphs and the 开始自研/已完成/放弃/去 web buttons", () => {
-    const out = formatResult(todoBase);
-    const paragraphs = out.text.split("\n\n");
-    expect(paragraphs[0]).toBe("<b>示例标题</b>");
-    expect(paragraphs[1]).toBe("总结：这是一段摘要。");
-    expect(paragraphs[2]).toBe("场景：编程、自动化 · 标签：rag、web-scraping");
-    expect(paragraphs[3]).toBe("进度：未处理");
-    expect(paragraphs[4]).toBe("评分：★4/5 · 生态成熟");
-
-    const kb = out.replyMarkup?.inline_keyboard;
-    expect(kb).toHaveLength(3);
-    expect(kb?.[2]?.[0]?.text).toBe("🔬 深度分析");
-    expect(kb?.[0]?.[0]?.text).toBe("🔨 开始自研");
-    expect(kb?.[0]?.[1]?.text).toBe("✅ 已完成");
-    expect(kb?.[1]?.[0]?.text).toBe("🚫 放弃");
-    expect(kb?.[1]?.[1]?.text).toBe("🔗 去 web");
-
-    expect(decodeDecision(kb![0]![0]!.callback_data!)).toEqual({ action: "progress-building", capabilityId: todoBase.id, updatedAt: todoBase.updatedAt });
-    expect(decodeDecision(kb![0]![1]!.callback_data!)).toEqual({ action: "progress-done", capabilityId: todoBase.id, updatedAt: todoBase.updatedAt });
-    expect(decodeDecision(kb![1]![0]!.callback_data!)).toEqual({ action: "progress-dropped", capabilityId: todoBase.id, updatedAt: todoBase.updatedAt });
-    expect(kb?.[1]?.[1]?.url).toBeUndefined();
-    expect(kb?.[1]?.[1]?.web_app?.url).toBe("https://caphub.agentjoey.ai/mini/library/cab_deadbeefcafef00d");
-  });
-
-  it("keeps the four self-build buttons plus 深度分析, and no failure note, for a healthy todo card", () => {
-    const out = formatResult(todoBase);
-    expect(out.replyMarkup?.inline_keyboard.flat()).toHaveLength(5);
-    expect(out.text).not.toContain("上次分析失败");
-  });
-
-  // Controller ruling (M3.5 walkthrough): a failed latest run is a note on the self-build card,
-  // not a replacement for it — but it must still be actionable from Telegram, so the card grows
-  // a fifth button reusing the normal rerun callback (a /todo card always has a capability row,
-  // so it's the "rerun" action, never the capture-id "rerun-capture" variant).
-  it("adds the 上次分析失败 note and a ♻️ 重跑分析 row when the latest run failed", () => {
-    const out = formatResult({ ...todoBase, progress: "building", lastRunError: "INVALID_OUTPUT" });
-    expect(out.text).toContain("进度：自研中");
-    expect(out.text).toContain(`<i>上次分析失败：${errorLabel("INVALID_OUTPUT", "zh")}</i>`);
-    expect(out.text).not.toContain("❌ 分析失败");
-
-    const kb = out.replyMarkup?.inline_keyboard;
-    expect(kb).toHaveLength(4);
-    expect(kb?.flat().map((b) => b.text)).toEqual(["🔨 开始自研", "✅ 已完成", "🚫 放弃", "🔗 去 web", "♻️ 重跑分析", "🔬 深度分析"]);
-    expect(decodeDecision(kb![2]![0]!.callback_data!)).toEqual({ action: "rerun", capabilityId: todoBase.id, updatedAt: todoBase.updatedAt });
-  });
-
-  it("notes a failed latest run with no error code without an empty reason", () => {
-    const out = formatResult({ ...todoBase, lastRunError: null });
-    expect(out.text).toContain("<i>上次分析失败</i>");
-    expect(out.replyMarkup?.inline_keyboard.flat()).toHaveLength(6);
-  });
-
-  it("omits the 评分 line when the card has no score", () => {
-    const out = formatResult({ ...todoBase, score: null, scoreReason: null });
-    expect(out.text).not.toContain("评分");
-  });
-
-  it("shows the current progress label", () => {
-    const out = formatResult({ ...todoBase, progress: "building" });
-    expect(out.text).toContain("进度：自研中");
-  });
-});
-
 describe("formatDeepSummary", () => {
   const analysis = {
     headline: "自托管的浏览器自动化框架",
@@ -423,11 +344,6 @@ describe("formatResult — summary points (M3.8)", () => {
     expect(out.text).toContain("<b>定位。</b> 自适应反爬抓取库\n数字标签");
     expect(out.text).not.toContain("缺文字");
     expect(out.text).not.toContain("限制");
-  });
-
-  it("renders the points on a todo card too", () => {
-    const out = formatResult({ ...todoBase, summaryPoints: points });
-    expect(out.text).toContain("<b>定位。</b> 自适应反爬抓取库");
   });
 
   it("stays within the limit and well-formed when the points themselves are huge — points are dropped whole, markup never cut", () => {

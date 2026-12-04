@@ -9,7 +9,7 @@ vi.mock("../lib/library/actions", () => {
   const ok = async () => ({ ok: true, updatedAt: "2026-10-12T00:00:00.000Z" });
   return {
     decide: ok, editSuggestion: ok, ignoreOverlap: ok, requestDeepAnalysis: ok, requestRerun: ok, requestReview: ok,
-    setProgress: ok, setStatus: ok, softDelete: ok, supersedeOverlapTarget: ok
+    setStatus: ok, softDelete: ok, supersedeOverlapTarget: ok
   };
 });
 

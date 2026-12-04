@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Scenario } from "../../../lib/analysis/scenarios";
-import { PROGRESS_VALUES, progressLabel, usageLabel } from "../../../lib/library/labels";
+import { usageLabel } from "../../../lib/library/labels";
 import type { LibraryFilter } from "../../../lib/library/queries";
 import { libraryHref } from "../../../lib/library/search-params";
 import { format, getDict, type Locale } from "../../../lib/i18n";
@@ -12,12 +12,12 @@ export interface ScenarioOption extends Pick<Scenario, "slug" | "labelZh" | "lab
 /** How many of the panel's own filters (not search, type or tag) are applied — shown on its summary. */
 export function panelFilterCount(filter: LibraryFilter): number {
   return (filter.usage ? 1 : 0) + (filter.discarded ? 1 : 0) + (filter.includeRetired ? 1 : 0) + (filter.deepAnalyzed ? 1 : 0)
-    + (filter.progress?.length ?? 0) + (filter.scenarios?.length ?? 0);
+    + (filter.scenarios?.length ?? 0);
 }
 
 /**
  * The library's secondary filters, folded behind one "筛选" disclosure (2026-10-08 refresh: the
- * page used to open on ~50 chips). Status toggles, self-build progress and scenarios; what is
+ * page used to open on ~50 chips). Status toggles and scenarios; what is
  * applied stays visible outside the fold as ActiveFilters chips.
  */
 export function LibraryFilters({ filter, locale = "zh", scenarios = [] }: { filter: LibraryFilter; locale?: Locale; scenarios?: ScenarioOption[] }) {
@@ -64,30 +64,6 @@ export function LibraryFilters({ filter, locale = "zh", scenarios = [] }: { filt
             >
               {dict.deepAnalyzed}
             </Link>
-          </div>
-        </div>
-        {/* Shown regardless of the usage filter above: listLibrary's SQL pins usage='reference'
-            whenever a progress filter is set, so these chips can never surface integrate cards —
-            don't "fix" this by gating the chips on usage=reference instead. */}
-        <div className="filter-group">
-          <p className="filter-group__label">{dict.filterGroupProgress}</p>
-          <div className="filter-row">
-            {PROGRESS_VALUES.map((progress) => {
-              const active = filter.progress?.includes(progress) ?? false;
-              const next = active
-                ? (filter.progress ?? []).filter((p) => p !== progress)
-                : [...(filter.progress ?? []), progress];
-              return (
-                <Link
-                  key={progress}
-                  className="chip"
-                  aria-current={active ? "true" : undefined}
-                  href={libraryHref(filter, { progress: next.length > 0 ? next : undefined })}
-                >
-                  {progressLabel(progress, locale)}
-                </Link>
-              );
-            })}
           </div>
         </div>
         {scenarios.length > 0 && (

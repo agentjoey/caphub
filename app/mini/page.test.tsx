@@ -45,7 +45,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (name === MINI_COOKIE && cookieValue ? { name, value: cookieValue } : undefined) })
 }));
 
-const STATS = { byType: { skill: 1, experience: 0, plugin: 0, prompt: 0, tool: 0, model: 0, other: 0 }, total: 1, tagCount: 1, pending: 0, toBuild: 0 };
+const STATS = { byType: { skill: 1, experience: 0, plugin: 0, prompt: 0, tool: 0, model: 0, other: 0 }, total: 1, tagCount: 1, pending: 0 };
 
 const baseRow: CapabilityRow = {
   id: "cab_1", captureId: "cap_1", title: "网页抓取技能", type: "skill", summary: "摘要",
@@ -56,7 +56,6 @@ const baseRow: CapabilityRow = {
   tags: ["python", "scraping", "http", "cli"], sourceUrl: null,
   serial: 12, scenarios: [],
   score: 4, scoreReason: "solid", sourceFacts: {},
-  progress: "todo", progressLink: null, progressAt: null,
   reviewNote: null, reviewRequestedAt: null, reviewError: null,
   status: "active", supersededBy: null, statusAt: null, statusNote: null, overlap: NO_OVERLAP,
   promptCount: 0, promptUnresolved: 0,

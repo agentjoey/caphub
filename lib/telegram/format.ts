@@ -1,5 +1,5 @@
 import { summaryPointLabel, type CapabilityType, type DeepAnalysis, type SummaryPoint } from "../analysis/card";
-import { errorLabel, progressLabel, typeLabel, usageLabel, type Progress } from "../library/labels";
+import { errorLabel, typeLabel, usageLabel } from "../library/labels";
 import { formatSerial } from "../library/serial";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
 import { publicBaseUrl } from "./capture";
@@ -59,42 +59,6 @@ export interface DecidedCardInput {
 }
 
 /**
- * Input to `formatResult` for a self-build card (AJ-298): a kept, `usage='reference'`
- * card with self-build `progress` in `('todo','planned','building')` — see commands.ts's
- * `listTodoCapabilities`. Deliberately narrower than {@link DecidedCardInput}: there is no
- * suggestion to show (the card is already decided), so no `suggestedVerdict`/`suggestedReason`.
- */
-export interface TodoCardInput {
-  status: "todo";
-  id: string;
-  title: string;
-  type: CapabilityType;
-  summary: string;
-  /** See {@link DecidedCardInput.summaryPoints}. */
-  summaryPoints?: SummaryPoint[];
-  tags: string[];
-  /** Chinese scenario labels, already resolved from slugs (see lib/analysis/scenarios.ts). */
-  scenarioLabels: string[];
-  /** Display serial (e.g. "SKL-0007"), or null when the card has none to show. */
-  serial: number | null;
-  score?: number | null;
-  scoreReason?: string | null;
-  progress: Progress;
-  /**
-   * Set (to the run's error code, or null when it has none) only when the capture's latest
-   * analysis run FAILED — a failed rerun of an already-decided card; left `undefined` otherwise.
-   * A self-build card is still a self-build card when its last rerun failed, so it keeps its
-   * progress buttons and just carries a muted note — it is never replaced by the
-   * {@link FailedCardInput} rendering.
-   */
-  lastRunError?: string | null;
-  /** The capability's `updated_at`, ISO — used to encode the optimistic-lock token in button callback_data. */
-  updatedAt: string;
-  /** Whether the card already carries a stored deep analysis — adds the 🔬 已深挖 line (M3.6 Task 4). */
-  deepAnalyzed?: boolean;
-}
-
-/**
  * Input to `formatResult` for a failed analysis run. Deliberately narrow — a failed run may
  * never have produced a capability (no title/summary/tags/etc. to show), so this only carries
  * what the failed card actually needs: an id to build the rerun button and the web link, the
@@ -119,7 +83,7 @@ export interface FailedCardInput {
   target?: "capability" | "capture";
 }
 
-export type FormatCardInput = DecidedCardInput | FailedCardInput | TodoCardInput;
+export type FormatCardInput = DecidedCardInput | FailedCardInput;
 
 export interface FormattedMessage {
   text: string;
@@ -352,60 +316,6 @@ function formatPending(card: DecidedCardInput): FormattedMessage {
   return { text, replyMarkup };
 }
 
-/**
- * Renders a self-build card (AJ-298): title, 总结, 场景·标签, 评分 (when present), 进度 —
- * same paragraph layout as {@link formatPending} minus the 建议 line (the card is already kept,
- * there's no suggestion to show), plus a 进度 line and the 开始自研/已完成/放弃/去 web buttons —
- * and, when the capture's latest analysis run failed, a muted note plus a 重跑分析 button.
- */
-function formatTodo(card: TodoCardInput): FormattedMessage {
-  const build = (f: ShrinkableFields) => {
-    const paragraphs = [
-      `<b>${escapeHtml(f.title)}</b>`,
-      `总结：${escapeHtml(f.body ?? "")}`
-    ];
-    const points = summaryPointsBlock(f.points);
-    if (points) paragraphs.push(points);
-    paragraphs.push(`${scenariosLine(f.scenarioLabels)} · ${tagsLine(f.tags)}`);
-    paragraphs.push(`进度：${escapeHtml(progressLabel(card.progress, "zh"))}`);
-    const score = scoreLine(card.score, card.scoreReason);
-    if (score) paragraphs.push(score);
-    if (card.deepAnalyzed) paragraphs.push(DEEP_DONE_LINE);
-    // A failed latest run is a footnote on a self-build card, not a different card: the progress
-    // buttons below stay, so the owner can still move the card along — the note only adds a
-    // ♻️ 重跑分析 row so the failure is actionable from Telegram too.
-    if (card.lastRunError !== undefined) {
-      const reason = errorLabel(card.lastRunError, "zh");
-      paragraphs.push(`<i>上次分析失败${reason ? `：${escapeHtml(reason)}` : ""}</i>`);
-    }
-    return paragraphs.join("\n\n");
-  };
-  const text = shrinkUntilFits(build, { title: card.title, tags: card.tags, scenarioLabels: card.scenarioLabels, body: card.summary, points: card.summaryPoints });
-  const replyMarkup: InlineKeyboardMarkup = {
-    inline_keyboard: [
-      [
-        { text: "🔨 开始自研", callback_data: encodeDecision("progress-building", card.id, card.updatedAt) },
-        { text: "✅ 已完成", callback_data: encodeDecision("progress-done", card.id, card.updatedAt) }
-      ],
-      [
-        { text: "🚫 放弃", callback_data: encodeDecision("progress-dropped", card.id, card.updatedAt) },
-        { text: "🔗 去 web", web_app: { url: miniLink(card.id) } }
-      ]
-    ]
-  };
-  // A self-build card always has a capability row, so its rerun always
-  // encodes the plain "rerun" action with the capability id — the "rerun-capture" variant only
-  // applies to a capture whose first run failed before any capability existed (see formatFailed).
-  if (card.lastRunError !== undefined) {
-    replyMarkup.inline_keyboard.push([
-      { text: "♻️ 重跑分析", callback_data: encodeDecision("rerun", card.id, card.updatedAt) }
-    ]);
-  }
-  // Last row, after any rerun row, so the existing buttons keep their positions.
-  replyMarkup.inline_keyboard.push([deepButton(card.id, card.updatedAt)]);
-  return { text, replyMarkup };
-}
-
 function formatFailed(card: FailedCardInput): FormattedMessage {
   const reason = errorLabel(card.errorCode, "zh");
   const text = `❌ 分析失败 · ${escapeHtml(reason)}`;
@@ -461,7 +371,6 @@ export function formatResult(card: FormatCardInput): FormattedMessage {
       case "discard": return formatDiscard(card);
       case "pending": return formatPending(card);
       case "failed": return formatFailed(card);
-      case "todo": return formatTodo(card);
     }
   })();
   return { ...rendered, text: capMessageSafely(rendered.text) };

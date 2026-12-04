@@ -226,7 +226,7 @@ function tagsEqual(a: string[], b: string[]): boolean {
  * DeepSeek rewrite. On success, rewrites `summary`/`signals`/`playbook`/`source_facts`/`score`/
  * `score_reason`/`open_questions` and sets `enriched_at`; `type`/`usage`/`tags` are kept as
  * stored when `suggestion_by = 'human'`, otherwise taken from the rewrite. Never touches
- * `verdict`/`verdict_by`/`status`/`progress`/`deep_analysis`/`notified_at` -- clearing
+ * `verdict`/`verdict_by`/`status`/`deep_analysis`/`notified_at` -- clearing
  * `notified_at` in particular would re-push the card to Telegram, which a background rewrite
  * must never do.
  */

@@ -6,7 +6,6 @@ import { newId } from "../ids";
 import { enqueueEnrichRun } from "../queue/runs";
 import { getDict, type Locale } from "../i18n";
 import { stripNul } from "../text/sanitize";
-import { isProgress, type Progress } from "./labels";
 import { parseSerialQuery } from "./serial";
 import { conflict, invalid, isNonEmptyString, isParsableTimestamp, missingOrConflict, type ActionResult } from "./action-result";
 
@@ -129,63 +128,6 @@ export async function softDelete(pool: Pool, input: { id: string; expectedUpdate
   return r.rows[0] ? { ok: true, updatedAt: iso(r.rows[0].updated_at) } : missingOrConflict(pool, input.id, locale);
 }
 
-/**
- * Normalizes an optional self-build link: blank/absent becomes NULL, http(s) URLs are kept
- * (NUL-stripped, since a pasted value can carry one and Postgres text cannot store U+0000),
- * anything else — including `javascript:` and other schemes — is rejected by returning
- * `undefined`, which the caller turns into an INVALID ActionResult.
- */
-function normalizeProgressLink(link: string | null | undefined): string | null | undefined {
-  if (link === null || link === undefined) return null;
-  if (typeof link !== "string") return undefined;
-  const value = stripNul(link).trim();
-  if (!value) return null;
-  if (value.length > 500) return undefined;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-  } catch {
-    return undefined;
-  }
-  return value;
-}
-
-/**
- * Records self-build progress on a `usage = 'reference'` card. Uses the same
- * `date_trunc('milliseconds', updated_at)` optimistic lock as decide()/editSuggestion() and
- * bumps `updated_at` too — one lock discipline for every writer, at the cost of re-embedding
- * the card on the next embed tick (accepted in the M3.5 plan). Never touches `verdict`.
- */
-export async function setProgress(
-  pool: Pool,
-  input: { id: string; expectedUpdatedAt: string; progress: Progress; link?: string | null },
-  locale: Locale = "zh"
-): Promise<ActionResult> {
-  const dict = getDict(locale).actions;
-  if (!isNonEmptyString(input.id) || !isParsableTimestamp(input.expectedUpdatedAt)) return invalid(dict.invalid);
-  if (!isProgress(input.progress)) return invalid(dict.progressInvalid);
-  const link = normalizeProgressLink(input.link);
-  if (link === undefined) return invalid(dict.progressLinkInvalid);
-  // verdict = 'keep' guards against a discarded reference card sitting at a progress other than
-  // its initial 'todo' — a discard should retire the card from self-build tracking, but nothing
-  // else resets `progress`, so without this a discarded card could otherwise be pushed to
-  // 'building' and then never show up (or wrongly keep showing up) in the 待自研 tile.
-  const r = await pool.query<{ updated_at: Date }>(
-    `UPDATE caphub_v2.capabilities SET progress = $3, progress_link = $4, progress_at = now(), updated_at = now()
-     WHERE id = $1 AND date_trunc('milliseconds', updated_at) = $2::timestamptz AND deleted_at IS NULL AND usage = 'reference' AND verdict = 'keep'
-     RETURNING updated_at`,
-    [input.id, input.expectedUpdatedAt, input.progress, link]);
-  if (r.rows[0]) return { ok: true, updatedAt: iso(r.rows[0].updated_at) };
-  // The `usage = 'reference' AND verdict = 'keep'` guard above makes a miss ambiguous, so say
-  // which it was instead of reporting a phantom "changed elsewhere" for a card that simply has
-  // no progress to track.
-  const row = (await pool.query<{ usage: string; verdict: string }>(
-    "SELECT usage, verdict FROM caphub_v2.capabilities WHERE id = $1 AND deleted_at IS NULL", [input.id])).rows[0];
-  if (row && row.usage !== "reference") return invalid(dict.progressNotReference);
-  if (row && row.verdict !== "keep") return invalid(dict.progressNotKept);
-  return missingOrConflict(pool, input.id, locale);
-}
-
 export async function requestRerun(pool: Pool, input: { captureId: string; pipeline: Pipeline }, locale: Locale = "zh"): Promise<ActionResult> {
   const dict = getDict(locale).actions;
   if (!isNonEmptyString(input.captureId)) return invalid(dict.invalid);
@@ -270,7 +212,7 @@ function isCapabilityStatus(v: unknown): v is CapabilityStatus {
 
 const STATUS_NOTE_MAX = 500;
 
-/** Blank/absent becomes NULL; anything else is NUL-stripped, trimmed and length-capped, mirroring normalizeProgressLink's leniency. */
+/** Blank/absent becomes NULL; anything else is NUL-stripped, trimmed and length-capped. */
 function normalizeStatusNote(note: string | null | undefined): string | null | undefined {
   if (note === null || note === undefined) return null;
   if (typeof note !== "string") return undefined;
@@ -287,7 +229,7 @@ function normalizeStatusNote(note: string | null | undefined): string | null | u
  * `status = 'superseded'`, and only when it resolves to an existing, non-deleted, different
  * card; every other combination (missing when required, present when not, unresolvable,
  * self-reference) is INVALID. Uses the same optimistic lock discipline as decide()/
- * editSuggestion()/setProgress().
+ * editSuggestion().
  */
 export function setStatus(
   pool: Pool,

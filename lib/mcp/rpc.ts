@@ -1,14 +1,5 @@
 import { TOOL_DEFS, type ToolName } from "./schema";
-import {
-  appendNote,
-  getCapability,
-  getStats,
-  listRecent,
-  listToBuild,
-  searchCapabilities,
-  setBuildProgress,
-  type ToolDeps
-} from "./tools";
+import { getCapability, getStats, listRecent, searchCapabilities, type ToolDeps } from "./tools";
 
 const PROTOCOL_FALLBACK = "2025-06-18";
 
@@ -88,11 +79,8 @@ type ToolHandler = (deps: ToolDeps, args: Record<string, unknown>) => Promise<un
 const TOOL_HANDLERS: Record<ToolName, ToolHandler> = {
   search_capabilities: (deps, args) => searchCapabilities(deps, args as never),
   get_capability: (deps, args) => getCapability(deps, args as never),
-  list_to_build: (deps, args) => listToBuild(deps, args as never),
   list_recent: (deps, args) => listRecent(deps, args as never),
-  get_stats: (deps) => getStats(deps),
-  set_build_progress: (deps, args) => setBuildProgress(deps, args as never),
-  append_build_note: (deps, args) => appendNote(deps, args as never)
+  get_stats: (deps) => getStats(deps)
 };
 
 function extractSerial(args: unknown): string | undefined {
@@ -147,17 +135,11 @@ async function callTool(deps: ToolDeps, params: Record<string, unknown> | undefi
 }
 
 /**
- * A tool's own failure never throws — {@link getCapability} returns `null` for an unknown serial,
- * and the two write tools return `{ ok: false, error }`. Both must surface as `isError` content
- * per the task's global constraint, not as a bare successful result.
+ * A tool's own failure never throws — {@link getCapability} returns `null` for an unknown serial.
+ * That must surface as `isError` content, not as a bare successful result.
  */
 function asBusinessError(value: unknown): string | null {
-  if (value === null) return "未找到该编号";
-  if (typeof value === "object" && value !== null && "ok" in value && (value as { ok: unknown }).ok === false) {
-    const error = (value as { ok: false; error?: unknown }).error;
-    return typeof error === "string" ? error : "tool call failed";
-  }
-  return null;
+  return value === null ? "未找到该编号" : null;
 }
 
 export async function handleMcpRequest(deps: ToolDeps, request: Request): Promise<Response> {

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Scenario } from "../../../lib/analysis/scenarios";
-import { progressLabel, usageLabel } from "../../../lib/library/labels";
+import { usageLabel } from "../../../lib/library/labels";
 import type { LibraryFilter } from "../../../lib/library/queries";
 import { libraryHref } from "../../../lib/library/search-params";
 import { format, getDict, type Locale } from "../../../lib/i18n";
@@ -27,10 +27,6 @@ export function ActiveFilters({ filter, scenarios, locale }: {
     chips.push({ key: `scenario:${slug}`, label, href: libraryHref(filter, { scenarios: rest.length ? rest : undefined }) });
   }
   if (filter.usage) chips.push({ key: "usage", label: usageLabel(filter.usage, locale), href: libraryHref(filter, { usage: undefined }) });
-  for (const progress of filter.progress ?? []) {
-    const rest = (filter.progress ?? []).filter((p) => p !== progress);
-    chips.push({ key: `progress:${progress}`, label: progressLabel(progress, locale), href: libraryHref(filter, { progress: rest.length ? rest : undefined }) });
-  }
   if (filter.discarded) chips.push({ key: "discarded", label: dict.discarded, href: libraryHref(filter, { discarded: undefined }) });
   if (filter.includeRetired) chips.push({ key: "retired", label: dict.includeRetired, href: libraryHref(filter, { includeRetired: undefined }) });
   if (filter.deepAnalyzed) chips.push({ key: "deep", label: dict.deepAnalyzed, href: libraryHref(filter, { deepAnalyzed: undefined }) });
