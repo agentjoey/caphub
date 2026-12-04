@@ -152,8 +152,18 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     return item;
   };
 
-  const attachHit = async (found: Hit): Promise<PilotResult> => {
-    const item = await withLeaseTransaction(deps.pool, lease, signal, (db) => attach(db, found.entityId, found.method, found.score));
+  const attachHit = async (found: Hit, publicCard?: Record<string, unknown>): Promise<PilotResult> => {
+    const item = await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
+      // A post-analysis hit already paid for a public card; an older entity without one adopts it.
+      // Never overwrites an existing public_card.
+      if (publicCard) {
+        await db.query(
+          "UPDATE caphub_v2.entities SET card = jsonb_set(card, '{public_card}', $2::jsonb), updated_at = now() WHERE id = $1 AND NOT (card ? 'public_card')",
+          [found.entityId, JSON.stringify(publicCard)]
+        );
+      }
+      return attach(db, found.entityId, found.method, found.score);
+    });
     console.log(JSON.stringify({ runId: lease.runId, step: "match", method: found.method, entityId: found.entityId }));
     // R5, fire-and-forget: the reply never waits for the refresh (it has its own timeout and
     // writes through the pool, not the lease).
@@ -195,14 +205,15 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   }
   const found = collectPrompts({ material, extraction, locators: card.prompt_locators });
 
+  // R6: the public card is stored scrubbed, with ai_related beside its fields.
+  const publicCard = { ...scrubDeep(card.public_card), ai_related: true };
   const content: EntityContent = {
     title: scrubOwnerRefs(card.title), type: card.type, summary: scrubOwnerRefs(card.summary),
     summaryPoints: scrubDeep(card.summary_points), playbook: scrubDeep(card.playbook),
     // Verbatim prompts come from the submission itself, never from the model.
     prompts: found.prompts,
     sourceUrl: card.source_url, sourceFacts: scrubDeep(card.source_facts),
-    // R6: the public card is stored scrubbed, with ai_related beside its fields.
-    card: { public_card: { ...scrubDeep(card.public_card), ai_related: true } }
+    card: { public_card: publicCard }
   };
   const entityAnchors = newEntityAnchors(capture, extraction, card);
   const chosen = scenarios.filter((s) => card.scenarios.includes(s.slug));
@@ -228,7 +239,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     } catch (error) {
       console.warn(`pilot: post-analysis match failed, creating a new entity (${error instanceof Error ? error.message : String(error)})`);
     }
-    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score });
+    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score }, publicCard);
   }
 
   // Entity creation and its first reference commit together: the orphan-entity purge would

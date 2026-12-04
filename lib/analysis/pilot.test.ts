@@ -496,6 +496,26 @@ describe("runPilotPipeline", () => {
       expect(find(sql, "SELECT source_url, source_facts FROM caphub_v2.entities")[0].values[0]).toBe("ent_old");
     });
 
+    it("fills the hit entity's public card inside the attach transaction, guarded so an existing one is never overwritten", async () => {
+      const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
+      await run(d);
+      await settle();
+      const fill = find(sql, "jsonb_set(card, '{public_card}'")[0];
+      expect(fill.client).toBe(true);
+      expect(fill.text).toContain("NOT (card ? 'public_card')");
+      expect(fill.values[0]).toBe("ent_old");
+      expect(JSON.parse(String(fill.values[1]))).toEqual({ ...publicCard, ai_related: true });
+      const order = sql.map((q) => q.text);
+      expect(order.indexOf(fill.text)).toBeLessThan(order.findIndex((t) => t.includes("INSERT INTO caphub_v2.member_items")));
+    });
+
+    it("a pre-analysis hit generates no card, so it fills nothing", async () => {
+      const { d, sql } = deps("text", { text: "a note about some tool", queryThreshold: 0.8, vector: { id: "ent_v", score: 0.91 } });
+      await run(d);
+      await settle();
+      expect(find(sql, "jsonb_set(card, '{public_card}'")).toEqual([]);
+    });
+
     it("creates a new entity when nothing clears the doc threshold", async () => {
       const { d, sql } = deps("text", { vector: null });
       const out = await run(d);
