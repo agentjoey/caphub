@@ -14,6 +14,7 @@ describe("PrimaryNav", () => {
     expect(screen.getByRole("link", { name: "投递" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Review" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "能力库" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "试点" }).getAttribute("href")).toBe("/pilot");
   });
 
   it("renders provided labels (e.g. the en dict) and the given aria-label", () => {
