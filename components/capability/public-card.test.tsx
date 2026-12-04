@@ -41,6 +41,13 @@ describe("PublicCard", () => {
     expect(text.indexOf("上手成本")).toBeLessThan(text.indexOf("用法"));
   });
 
+  it("uses English labels for the en locale", () => {
+    render(<PublicCard card={card} locale="en" />);
+    expect(screen.getByText("What it does for you")).toBeTruthy();
+    expect(screen.getByText("Ready to use")).toBeTruthy();
+    expect(screen.getByText("From source", { exact: true })).toBeTruthy();
+  });
+
   it("shows 要配置 for config setups", () => {
     render(<PublicCard card={{ ...card, setup: "config" }} />);
     expect(screen.getByText("要配置")).toBeTruthy();

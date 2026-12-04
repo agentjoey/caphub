@@ -155,6 +155,7 @@ export const dictEn: Dict = {
     enrichedBadgeAria: "Second-pass enrichment completed {date}",
     sourcePrompts: "Source prompts",
     promptIndex: "#{n}",
+    publicCard: { does: "What it does for you", verified: "Verified", goodFor: "Good for", notFor: "Not for", setup: "Setup", setupReady: "Ready to use", setupConfig: "Needs setup", cautions: "Heads-up", usage: "How to use", basisSource: "From source", basisInferred: "Inferred" },
     video: "Video",
     videoMeta: "{channel} · {duration}",
     videoUnknownDuration: "unknown",

@@ -89,7 +89,7 @@ export default async function MiniDetailPage({ params }: { params: Promise<{ id:
         </p>
       </div>
 
-      <PublicCard card={detail.publicCard} />
+      <PublicCard card={detail.publicCard} locale={locale} />
 
       {hasDeepAnalysis && deepAnalysisSection}
 

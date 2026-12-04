@@ -140,7 +140,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         {/* Reading column: open sections on a rule, not a stack of boxes; 怎么用 is the one boxed
             block, because it's what a visit is usually for. */}
         <div className="detail-main">
-          <PublicCard card={detail.publicCard} />
+          <PublicCard card={detail.publicCard} locale={locale} />
           {hasDeepAnalysis && deepAnalysisSection}
           {(detail.summaryPoints ?? []).length > 0 && (
             <section className="panel detail-points">
