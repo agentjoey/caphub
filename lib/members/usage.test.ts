@@ -33,30 +33,110 @@ describe("countRunsToday", () => {
 });
 
 describe("restoreDuplicateItem", () => {
-  const ITEM = { id: "itm_1", entityId: "ent_9", captureId: "cap_1", createdAt: new Date(), title: "T", type: "skill", card: {} };
+  interface Row { id: string; member: string; entity: string; capture: string; method: string; score: number | null; deleted: boolean }
+  interface Verification { member: string; capture: string; entity: string }
 
-  it("restores with the stored entity and match method", async () => {
-    const { pool, calls } = fakePool((text) => {
-      if (text.includes("FROM caphub_v2.member_items mi") && text.includes("match_method")) {
-        return [{ entity_id: "ent_9", match_method: "anchor", match_score: 0.7 }];
+  /**
+   * member_items / verification_events as small tables (creation order), with saveMemberItem's
+   * insert guard and upsert applied, so the resulting collection state can be asserted.
+   */
+  function tables(items: Row[], verifications: Verification[]) {
+    const { pool, calls } = fakePool((text, v) => {
+      if (text.includes("FROM caphub_v2.verification_events")) {
+        return verifications.filter((x) => x.member === v[0] && x.capture === v[1]).map((x) => ({ entity_id: x.entity }));
       }
-      return text.trimStart().startsWith("SELECT") ? [ITEM] : [];
+      if (text.startsWith("SELECT entity_id FROM caphub_v2.member_items")) {
+        return items.filter((i) => i.member === v[0] && i.capture === v[1]).map((i) => ({ entity_id: i.entity }));
+      }
+      if (text.includes("SELECT match_method, match_score")) {
+        const mine = items.filter((i) => i.member === v[0] && i.entity === v[1]);
+        const pick = mine.find((i) => i.capture === v[2]) ?? mine.at(-1);
+        return pick ? [{ match_method: pick.method, match_score: pick.score }] : [];
+      }
+      if (text.includes("INSERT INTO caphub_v2.member_items")) {
+        const [member, id, entity, capture, method, score] = v as [string, string, string, string, string, number | null];
+        if (items.some((i) => i.member === member && i.entity === entity && !i.deleted && i.capture !== capture)) return [];
+        const own = items.find((i) => i.capture === capture);
+        if (own) Object.assign(own, { deleted: false, entity, method, score });
+        else items.push({ id, member, entity, capture, method, score, deleted: false });
+        return [];
+      }
+      if (text.includes("mi.entity_id = $2")) {
+        return items.filter((i) => i.member === v[0] && i.entity === v[1] && !i.deleted)
+          .map((i) => ({ id: i.id, entityId: i.entity, captureId: i.capture, createdAt: new Date(), title: "T", type: "skill", card: {} }));
+      }
+      return [];
     });
+    return { pool, calls, items };
+  }
+
+  it("restores the capture's own deleted item with its stored entity and match method", async () => {
+    const { pool, calls, items } = tables(
+      [{ id: "itm_1", member: "mem_a", entity: "ent_9", capture: "cap_1", method: "anchor", score: 0.7, deleted: true }],
+      [{ member: "mem_a", capture: "cap_1", entity: "ent_9" }]
+    );
     const item = await restoreDuplicateItem(pool, "mem_a", "cap_1");
-    expect(item).toEqual(ITEM);
+    expect(item).toMatchObject({ id: "itm_1", entityId: "ent_9", captureId: "cap_1" });
+    expect(items[0].deleted).toBe(false);
     const insert = calls.find((c) => c.text.includes("INSERT INTO caphub_v2.member_items"));
     expect(insert?.values).toContain("ent_9");
     expect(insert?.values).toContain("anchor");
     for (const c of calls) {
       expect(c.text).toMatch(/member_id = \$1/);
       expect(c.values[0]).toBe("mem_a");
+      expect(c.text).not.toContain("caphub_v2.capabilities");
     }
   });
+
+  it("no own item row but a verification event: returns the member's live item for that entity", async () => {
+    const { pool, items } = tables(
+      [{ id: "itm_c1", member: "mem_a", entity: "ent_e", capture: "cap_1", method: "new", score: null, deleted: false }],
+      [{ member: "mem_a", capture: "cap_2", entity: "ent_e" }]
+    );
+    const item = await restoreDuplicateItem(pool, "mem_a", "cap_2");
+    expect(item).toMatchObject({ id: "itm_c1", entityId: "ent_e" });
+    expect(items).toHaveLength(1);
+  });
+
+  it("own row soft-deleted at the rejected entity, verification event at E: resolves E, never the rejected one", async () => {
+    const { pool, calls, items } = tables(
+      [
+        { id: "itm_c1", member: "mem_a", entity: "ent_e", capture: "cap_1", method: "new", score: null, deleted: false },
+        { id: "itm_wrong", member: "mem_a", entity: "ent_wrong", capture: "cap_2", method: "vector", score: 0.9, deleted: true }
+      ],
+      [{ member: "mem_a", capture: "cap_2", entity: "ent_e" }]
+    );
+    const item = await restoreDuplicateItem(pool, "mem_a", "cap_2");
+    expect(item).toMatchObject({ id: "itm_c1", entityId: "ent_e" });
+    expect(items.find((i) => i.id === "itm_wrong")).toMatchObject({ entity: "ent_wrong", deleted: true });
+    for (const c of calls) expect(c.values).not.toContain("ent_wrong");
+  });
+
+  it("re-saves this capture at E when the member no longer holds E anywhere", async () => {
+    const { pool, items } = tables(
+      [
+        { id: "itm_c1", member: "mem_a", entity: "ent_e", capture: "cap_1", method: "anchor", score: null, deleted: true },
+        { id: "itm_wrong", member: "mem_a", entity: "ent_wrong", capture: "cap_2", method: "vector", score: 0.9, deleted: true }
+      ],
+      [{ member: "mem_a", capture: "cap_2", entity: "ent_e" }]
+    );
+    const item = await restoreDuplicateItem(pool, "mem_a", "cap_2");
+    expect(item).toMatchObject({ id: "itm_wrong", entityId: "ent_e", captureId: "cap_2" });
+    expect(items.find((i) => i.id === "itm_wrong")).toMatchObject({ entity: "ent_e", method: "anchor", deleted: false });
+  });
+
+  it("falls back to the capture's own row when there is no verification event", async () => {
+    const { pool } = tables(
+      [{ id: "itm_1", member: "mem_a", entity: "ent_9", capture: "cap_1", method: "exact", score: null, deleted: true }], []
+    );
+    expect(await restoreDuplicateItem(pool, "mem_a", "cap_1")).toMatchObject({ id: "itm_1", entityId: "ent_9" });
+  });
+
   it("returns null and writes nothing when there is no record", async () => {
     const { pool, calls } = fakePool(() => []);
     expect(await restoreDuplicateItem(pool, "mem_a", "cap_1")).toBeNull();
     expect(calls.some((c) => /INSERT|UPDATE/.test(c.text))).toBe(false);
-    expect(calls[0].values[0]).toBe("mem_a");
+    for (const c of calls) expect(c.values[0]).toBe("mem_a");
   });
 });
 

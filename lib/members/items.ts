@@ -49,6 +49,40 @@ export async function saveMemberItem(
   return rows[0] ?? null;
 }
 
+/**
+ * The entity this member's capture currently resolves to: its verification event (one per
+ * capture, rewritten by the pilot pipeline on every resolution), else the capture's own item row.
+ * The own row alone is not enough: a capture whose entity the member already collects through
+ * another capture never gets a live row of its own, and after "不是这个" re-resolves it, the own
+ * row may still point at the rejected entity.
+ */
+export async function resolveCaptureEntity(pool: Queryable, memberId: string, captureId: string): Promise<string | null> {
+  const { rows: verified } = await pool.query<{ entity_id: string }>(
+    "SELECT entity_id FROM caphub_v2.verification_events WHERE member_id = $1 AND capture_id = $2",
+    [memberId, captureId]
+  );
+  if (verified[0]) return verified[0].entity_id;
+  const { rows: own } = await pool.query<{ entity_id: string }>(
+    "SELECT entity_id FROM caphub_v2.member_items WHERE member_id = $1 AND capture_id = $2",
+    [memberId, captureId]
+  );
+  return own[0]?.entity_id ?? null;
+}
+
+/** The member's live item for an entity, preferring the one saved under `captureId`. */
+export async function findLiveItemForEntity(
+  pool: Queryable, memberId: string, entityId: string, captureId: string
+): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM caphub_v2.member_items
+      WHERE member_id = $1 AND entity_id = $2 AND deleted_at IS NULL
+      ORDER BY (capture_id = $3) DESC, created_at DESC
+      LIMIT 1`,
+    [memberId, entityId, captureId]
+  );
+  return rows[0]?.id ?? null;
+}
+
 export async function listMemberItems(pool: Pool, memberId: string, limit = 10): Promise<MemberItem[]> {
   const { rows } = await pool.query<MemberItem>(`${SELECT_ITEM} ORDER BY mi.created_at DESC LIMIT $2`, [memberId, limit]);
   return rows;

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, saveMemberItem, searchMemberItems } from "./items";
+import {
+  deleteMemberItem, findLiveItemForEntity, getMemberItem, getMemberItemCard, listMemberItems, resolveCaptureEntity, saveMemberItem,
+  searchMemberItems
+} from "./items";
 
 const ITEM = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: new Date("2026-12-04"), title: "T", type: "skill", card: {} };
 
@@ -20,7 +23,9 @@ const runAll: Array<[string, (pool: never) => Promise<unknown>]> = [
   ["searchMemberItems", (p) => searchMemberItems(p, "mem_x", "agent")],
   ["getMemberItem", (p) => getMemberItem(p, "mem_x", "itm_1")],
   ["getMemberItemCard", (p) => getMemberItemCard(p, "mem_x", "itm_1")],
-  ["deleteMemberItem", (p) => deleteMemberItem(p, "mem_x", "itm_1")]
+  ["deleteMemberItem", (p) => deleteMemberItem(p, "mem_x", "itm_1")],
+  ["resolveCaptureEntity", (p) => resolveCaptureEntity(p, "mem_x", "cap_1")],
+  ["findLiveItemForEntity", (p) => findLiveItemForEntity(p, "mem_x", "ent_1", "cap_1")]
 ];
 
 describe("member items isolation", () => {

@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import type { Pipeline } from "../config";
 import { newId } from "../ids";
-import { saveMemberItem, type MatchMethod, type MemberItem } from "./items";
+import { resolveCaptureEntity, saveMemberItem, type MatchMethod, type MemberItem } from "./items";
 
 // Pilot members' usage and re-submission helpers. Every statement is scoped to the member
 // (`captures.member_id` / `member_items.member_id`); nothing here reads caphub_v2.capabilities.
@@ -23,19 +23,25 @@ export async function countRunsToday(pool: Queryable, memberId: string, now: Dat
   return Number(rows[0]?.n ?? 0);
 }
 
-/** R9: restores the collection item this capture was last linked to (deleted ones included). */
+/**
+ * R9: restores the collection item for the entity this capture last resolved to (see
+ * {@link resolveCaptureEntity}), deleted ones included. When the member already collects that
+ * entity through another capture, that live item is returned — it is the card to show. The
+ * match method is the one last recorded for the entity, preferring this capture's own row.
+ */
 export async function restoreDuplicateItem(pool: Pool, memberId: string, captureId: string): Promise<MemberItem | null> {
-  const { rows } = await pool.query<{ entity_id: string; match_method: MatchMethod; match_score: number | null }>(
-    `SELECT mi.entity_id, mi.match_method, mi.match_score
-       FROM caphub_v2.member_items mi
-       JOIN caphub_v2.entities e ON e.id = mi.entity_id
-      WHERE mi.member_id = $1 AND mi.capture_id = $2`,
-    [memberId, captureId]
+  const entityId = await resolveCaptureEntity(pool, memberId, captureId);
+  if (!entityId) return null;
+  const { rows } = await pool.query<{ match_method: MatchMethod; match_score: number | null }>(
+    `SELECT match_method, match_score FROM caphub_v2.member_items
+      WHERE member_id = $1 AND entity_id = $2
+      ORDER BY (capture_id = $3) DESC, created_at DESC
+      LIMIT 1`,
+    [memberId, entityId, captureId]
   );
   const prev = rows[0];
-  if (!prev) return null;
   return saveMemberItem(pool, memberId, {
-    entityId: prev.entity_id, captureId, method: prev.match_method, score: prev.match_score
+    entityId, captureId, method: prev?.match_method ?? "exact", score: prev?.match_score ?? null
   });
 }
 

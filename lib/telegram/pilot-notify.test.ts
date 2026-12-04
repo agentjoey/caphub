@@ -16,15 +16,39 @@ function runRow(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-function fakePool(opts: { runs?: Array<Record<string, unknown>>; liveItemId?: string | null; card?: typeof CARD | null; throwOn?: (t: string) => boolean } = {}) {
+interface ItemRow { id: string; memberId: string; entityId: string; captureId: string; deleted: boolean }
+interface VerificationRow { memberId: string; captureId: string; entityId: string }
+
+const LIVE_ITEM: ItemRow = { id: "itm_live", memberId: "mem_a", entityId: "ent_1", captureId: "cap_1", deleted: false };
+const VERIFIED: VerificationRow = { memberId: "mem_a", captureId: "cap_1", entityId: "ent_1" };
+
+/**
+ * Answers the item lookup from small member_items / verification_events tables (filtered by the
+ * statement's parameters, rows in creation order), so the resolution order is really exercised.
+ */
+function fakePool(opts: {
+  runs?: Array<Record<string, unknown>>; items?: ItemRow[]; verifications?: VerificationRow[];
+  card?: typeof CARD | null; throwOn?: (t: string) => boolean;
+} = {}) {
   const calls: Array<{ text: string; values: unknown[] }> = [];
-  const liveItemId = opts.liveItemId === undefined ? "itm_live" : opts.liveItemId;
+  const items = opts.items ?? [LIVE_ITEM];
+  const verifications = opts.verifications ?? [VERIFIED];
   const card = opts.card === undefined ? CARD : opts.card;
   const query = async (text: string, values: unknown[] = []) => {
     calls.push({ text, values });
     if (opts.throwOn?.(text)) throw Object.assign(new Error("connection terminated"), { code: "57P01" });
     if (text.includes("SELECT * FROM (")) return { rows: opts.runs ?? [] };
-    if (text.includes("FROM caphub_v2.member_items own")) return { rows: liveItemId ? [{ id: liveItemId }] : [] };
+    if (text.includes("FROM caphub_v2.verification_events")) {
+      return { rows: verifications.filter((v) => v.memberId === values[0] && v.captureId === values[1]).map((v) => ({ entity_id: v.entityId })) };
+    }
+    if (text.startsWith("SELECT entity_id FROM caphub_v2.member_items")) {
+      return { rows: items.filter((i) => i.memberId === values[0] && i.captureId === values[1]).map((i) => ({ entity_id: i.entityId })) };
+    }
+    if (text.includes("FROM caphub_v2.member_items") && text.includes("entity_id = $2 AND deleted_at IS NULL")) {
+      const live = items.filter((i) => i.memberId === values[0] && i.entityId === values[1] && !i.deleted);
+      const preferred = [...live.filter((i) => i.captureId === values[2]), ...live.filter((i) => i.captureId !== values[2]).reverse()];
+      return { rows: preferred.slice(0, 1).map((i) => ({ id: i.id })) };
+    }
     if (text.includes("e.summary_points")) return { rows: card ? [card] : [] };
     return { rows: [], rowCount: 1 };
   };
@@ -76,30 +100,80 @@ describe("runPilotNotify", () => {
     expect(mark.text).toContain("<=");
   });
 
-  it("looks the item up member-scoped, preferring the capture's own item then the member's live item for the entity", async () => {
-    const { pool, calls } = fakePool({ runs: [runRow()], liveItemId: "itm_other" });
+  it("looks the item up member-scoped: the capture's verification event, then the member's live item for it", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow()] });
     const { api, edited } = fakeApi();
     await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal());
-    const lookup = calls.find((c) => c.text.includes("FROM caphub_v2.member_items own"))!;
-    expect(lookup.values).toEqual(["mem_a", "cap_1"]);
-    expect(lookup.text).toContain("mi.deleted_at IS NULL");
+    const verified = calls.find((c) => c.text.includes("FROM caphub_v2.verification_events"))!;
+    expect(verified.text).toContain("member_id = $1");
+    expect(verified.values).toEqual(["mem_a", "cap_1"]);
+    const live = calls.find((c) => c.text.includes("deleted_at IS NULL") && c.text.includes("FROM caphub_v2.member_items"))!;
+    expect(live.text).toContain("member_id = $1");
+    expect(live.values).toEqual(["mem_a", "ent_1", "cap_1"]);
     const card = calls.find((c) => c.text.includes("e.summary_points"))!;
-    expect(card.values).toEqual(["mem_a", "itm_other"]);
-    const markup = JSON.stringify((edited[0] as { replyMarkup: unknown }).replyMarkup);
-    expect(markup).toContain("itm_live"); // the card fixture's own id drives the buttons
+    expect(card.values).toEqual(["mem_a", "itm_live"]);
+    expect(JSON.stringify((edited[0] as { replyMarkup: unknown }).replyMarkup)).toContain("itm_live");
+    for (const c of calls) expect(c.text).not.toContain("capabilities");
   });
 
   it("builds the buttons from the surviving item when the capture's own item was deleted", async () => {
     const survivor = { ...CARD, itemId: "itm_survivor" };
-    const { pool } = fakePool({ runs: [runRow()], liveItemId: "itm_survivor", card: survivor });
+    const { pool, calls } = fakePool({
+      runs: [runRow()], card: survivor,
+      items: [
+        { id: "itm_survivor", memberId: "mem_a", entityId: "ent_1", captureId: "cap_0", deleted: false },
+        { ...LIVE_ITEM, deleted: true }
+      ]
+    });
     const { api, edited } = fakeApi();
     await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal());
+    expect(calls.find((c) => c.text.includes("e.summary_points"))!.values).toEqual(["mem_a", "itm_survivor"]);
     expect(edited[0].replyMarkup).toEqual(formatPilotCard(survivor).replyMarkup);
-    expect(JSON.stringify(edited[0].replyMarkup)).toContain("itm_survivor");
+  });
+
+  it("re-verifying something already collected: no own item row, the verification event leads to the earlier item", async () => {
+    const earlier = { ...CARD, itemId: "itm_c1" };
+    const { pool, calls } = fakePool({
+      runs: [runRow({ captureId: "cap_2" })], card: earlier,
+      items: [{ id: "itm_c1", memberId: "mem_a", entityId: "ent_e", captureId: "cap_1", deleted: false }],
+      verifications: [{ memberId: "mem_a", captureId: "cap_2", entityId: "ent_e" }]
+    });
+    const { api, edited } = fakeApi();
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("notified");
+    expect(calls.find((c) => c.text.includes("e.summary_points"))!.values).toEqual(["mem_a", "itm_c1"]);
+    expect(edited[0].text).toBe(formatPilotCard(earlier).text);
+    expect(edited[0].text).not.toBe(PILOT_TEXT.failed);
+  });
+
+  it("after 不是这个 resolves to an entity already held, shows that item, never the rejected one", async () => {
+    const held = { ...CARD, itemId: "itm_c1" };
+    const { pool, calls } = fakePool({
+      runs: [runRow({ captureId: "cap_2" })], card: held,
+      items: [
+        { id: "itm_c1", memberId: "mem_a", entityId: "ent_e", captureId: "cap_1", deleted: false },
+        { id: "itm_wrong", memberId: "mem_a", entityId: "ent_wrong", captureId: "cap_2", deleted: true }
+      ],
+      verifications: [{ memberId: "mem_a", captureId: "cap_2", entityId: "ent_e" }]
+    });
+    const { api, edited } = fakeApi();
+    await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal());
+    const lookups = calls.filter((c) => c.text.includes("entity_id = $2 AND deleted_at IS NULL"));
+    expect(lookups.map((c) => c.values[1])).toEqual(["ent_e"]);
+    expect(calls.find((c) => c.text.includes("e.summary_points"))!.values).toEqual(["mem_a", "itm_c1"]);
+    expect(JSON.stringify(edited[0].replyMarkup)).not.toContain("itm_wrong");
+  });
+
+  it("falls back to the capture's own item row when there is no verification event", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow()], verifications: [] });
+    const { api, edited } = fakeApi();
+    await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal());
+    const own = calls.find((c) => c.text.startsWith("SELECT entity_id FROM caphub_v2.member_items"))!;
+    expect(own.values).toEqual(["mem_a", "cap_1"]);
+    expect(edited[0].text).toBe(formatPilotCard(CARD).text);
   });
 
   it("sends the failure text when a done run has no live item left", async () => {
-    const { pool, calls } = fakePool({ runs: [runRow()], liveItemId: null });
+    const { pool, calls } = fakePool({ runs: [runRow()], items: [{ ...LIVE_ITEM, deleted: true }] });
     const { api, edited } = fakeApi();
     expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("notified");
     expect(edited[0].text).toBe(PILOT_TEXT.failed);

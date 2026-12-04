@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { getMemberItemCard } from "../members/items";
+import { findLiveItemForEntity, getMemberItemCard, resolveCaptureEntity } from "../members/items";
 import { OWNER_MEMBER_ID } from "../members/members";
 import type { InlineKeyboardMarkup } from "./api";
 import { dbErrorCode, isEntityParseError, isGlobalAuthFailure, isMessageNotModified, isPermanentClientError, isTransient } from "./notify-errors";
@@ -44,22 +44,14 @@ async function selectPilotRuns(pool: Pool): Promise<PilotRun[]> {
 }
 
 /**
- * The member's live item for this capture: the capture's own item if still live, otherwise the
- * member's live item for the same entity (the capture's item row survives a delete, and a
- * duplicate/attach submission may have been saved under another capture).
+ * The member's live item for this capture's current entity (see {@link resolveCaptureEntity}):
+ * the capture's own item if live, otherwise the member's live item for the same entity (a
+ * submission of something already collected is saved under the earlier capture, and the own row
+ * survives a delete).
  */
 async function findLiveItemId(pool: Pool, memberId: string, captureId: string): Promise<string | null> {
-  const { rows } = await pool.query<{ id: string }>(
-    `SELECT mi.id
-       FROM caphub_v2.member_items own
-       JOIN caphub_v2.member_items mi
-         ON mi.member_id = own.member_id AND mi.entity_id = own.entity_id AND mi.deleted_at IS NULL
-      WHERE own.member_id = $1 AND own.capture_id = $2
-      ORDER BY (mi.capture_id = $2) DESC, mi.created_at DESC
-      LIMIT 1`,
-    [memberId, captureId]
-  );
-  return rows[0]?.id ?? null;
+  const entityId = await resolveCaptureEntity(pool, memberId, captureId);
+  return entityId ? findLiveItemForEntity(pool, memberId, entityId, captureId) : null;
 }
 
 /** Marks the run — and any older unpushed analysis run of the same capture — as pushed. */
