@@ -10,7 +10,7 @@ import { createPool } from "../lib/db/pool";
 import { ensureOwnerTelegramId } from "../lib/members/members";
 import { createDeepSeekCall } from "../lib/providers/deepseek";
 import { createGeminiEmbed } from "../lib/providers/gemini-embed";
-import { purgeDeletedCapabilities, sweepRetention } from "../lib/retention/retention";
+import { purgeDeletedCapabilities, purgeOrphanEntities, sweepRetention } from "../lib/retention/retention";
 import type { Lease, RunKind, RunOutcome } from "../lib/queue/runs";
 import { RunQueue } from "../lib/queue/runs";
 import { createObjectStore, type ObjectStore } from "../lib/storage/s3";
@@ -279,6 +279,7 @@ async function main() {
             log({ retention: r.length ? r : "nothing due" });
             const purged = await purgeDeletedCapabilities(pool, new Date());
             log({ purgedCapabilities: purged });
+            log({ purgedEntities: await purgeOrphanEntities(pool) });
           })
           .catch((e) => { log({ retentionError: e instanceof Error ? e.message : String(e) }); })
           .finally(() => { retentionSweep = undefined; });
