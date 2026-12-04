@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { parseStoredPublicCard, type StoredPublicCard } from "../analysis/card";
 import { newId } from "../ids";
 
 // Pilot members' personal collection. Isolation rule: every statement here is scoped by
@@ -106,17 +107,19 @@ export async function getMemberItem(pool: Pool, memberId: string, itemId: string
 export interface MemberItemCard {
   itemId: string; title: string; type: string; summary: string | null;
   summaryPoints: Array<{ label: string; text: string }> | null; sourceUrl: string | null;
+  publicCard: StoredPublicCard | null;
 }
 
 export async function getMemberItemCard(pool: Queryable, memberId: string, itemId: string): Promise<MemberItemCard | null> {
-  const { rows } = await pool.query<MemberItemCard>(
-    `SELECT mi.id AS "itemId", e.title, e.type, e.summary, e.summary_points AS "summaryPoints", e.source_url AS "sourceUrl"
+  const { rows } = await pool.query<Omit<MemberItemCard, "publicCard"> & { card: { public_card?: unknown } | null }>(
+    `SELECT mi.id AS "itemId", e.title, e.type, e.summary, e.summary_points AS "summaryPoints", e.source_url AS "sourceUrl", e.card
        FROM caphub_v2.member_items mi
        JOIN caphub_v2.entities e ON e.id = mi.entity_id
       WHERE mi.member_id = $1 AND mi.deleted_at IS NULL AND mi.id = $2`,
     [memberId, itemId]
   );
-  return rows[0] ?? null;
+  const { card, ...rest } = rows[0] ?? {};
+  return rows[0] ? { ...(rest as Omit<MemberItemCard, "publicCard">), publicCard: parseStoredPublicCard(card?.public_card) } : null;
 }
 
 export async function deleteMemberItem(pool: Pool, memberId: string, itemId: string): Promise<boolean> {

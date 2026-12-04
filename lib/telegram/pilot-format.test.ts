@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MemberItem } from "../members/items";
 import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
+import { PUBLIC_CARD } from "./public-card.fixture";
 import { formatPilotCard, formatPilotList, PILOT_TEXT, type PilotCardInput } from "./pilot-format";
 
 const CARD: PilotCardInput = {
@@ -113,5 +114,39 @@ describe("PILOT_TEXT", () => {
 
   it("is safe to send with parse_mode HTML", () => {
     for (const text of Object.values(PILOT_TEXT)) expect(text).not.toMatch(/[<>&]/);
+  });
+});
+
+describe("formatPilotCard — public card (A1-4)", () => {
+  const publicCard = PUBLIC_CARD;
+
+  it("shows title, the public card and the source link instead of the summary", () => {
+    const { text, replyMarkup } = formatPilotCard({ ...CARD, publicCard });
+    expect(text).toContain("<b>Claude &lt;Code&gt; &amp; friends</b>");
+    expect(text).toContain("<b>让 AI 自己写周报</b>");
+    expect(text).toContain("能帮你干什么");
+    expect(text).not.toContain("第一条");
+    expect(text).not.toContain("命令行");
+    expect(text).toContain(">来源</a>");
+    expect(replyMarkup.inline_keyboard[0].map((b) => b.text)).toEqual(["删除", "不是这个"]);
+  });
+
+  it("is byte-identical to the old card when publicCard is null or absent", () => {
+    const old = formatPilotCard(CARD);
+    expect(formatPilotCard({ ...CARD, publicCard: null })).toEqual(old);
+  });
+
+  it("stays within the message limit for a maxed-out card", () => {
+    const big = "&".repeat(60);
+    const { text } = formatPilotCard({
+      ...CARD,
+      publicCard: {
+        ...publicCard,
+        does: Array.from({ length: 4 }, () => ({ trigger: big, result: big })),
+        verified: Array.from({ length: 4 }, () => "&".repeat(90)),
+        usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
+      }
+    });
+    expect(Array.from(text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
   });
 });

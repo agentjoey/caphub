@@ -1,9 +1,10 @@
-import { summaryPointLabel, type CapabilityType } from "../analysis/card";
+import { summaryPointLabel, type CapabilityType, type StoredPublicCard } from "../analysis/card";
 import { TYPE_LABEL, typeLabel } from "../library/labels";
 import type { MemberItem } from "../members/items";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
 import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 import { encodePilotCallback } from "./pilot-router";
+import { formatPublicCardHtml } from "./public-card-format";
 import { truncate } from "./router";
 
 // Pilot-facing copy and cards. Everything is sent with parse_mode HTML, so the copy below must
@@ -46,6 +47,8 @@ export interface PilotCardInput {
   summary: string | null;
   summaryPoints: Array<{ label: string; text: string }> | null;
   sourceUrl: string | null;
+  /** The public card (A1-4); when present it replaces the summary and points. */
+  publicCard?: StoredPublicCard | null;
 }
 
 const CARD_POINTS_MAX = 3;
@@ -100,10 +103,12 @@ interface CardFields {
   summary: string;
   points: Array<{ label: string; text: string }>;
   href: string | null;
+  publicHtml: string | null;
 }
 
 function buildCard(type: string, f: CardFields): string {
   const paragraphs = [`<b>${escapeHtml(f.title)}</b>\n类型：${escapeHtml(pilotTypeLabel(type))}`];
+  if (f.publicHtml) paragraphs.push(f.publicHtml);
   if (f.summary !== "") paragraphs.push(escapeHtml(f.summary));
   if (f.points.length > 0) {
     paragraphs.push(f.points
@@ -120,11 +125,13 @@ function buildCard(type: string, f: CardFields): string {
  * summary, then points, then source, then title — until the HTML fits the message limit.
  */
 export function formatPilotCard(card: PilotCardInput): { text: string; replyMarkup: InlineKeyboardMarkup } {
+  const publicHtml = card.publicCard ? formatPublicCardHtml(card.publicCard) : null;
   const f: CardFields = {
     title: card.title,
-    summary: (card.summary ?? "").trim(),
-    points: readPoints(card.summaryPoints),
-    href: safeHref(card.sourceUrl)
+    summary: publicHtml ? "" : (card.summary ?? "").trim(),
+    points: publicHtml ? [] : readPoints(card.summaryPoints),
+    href: safeHref(card.sourceUrl),
+    publicHtml
   };
   const ok = (next: Partial<CardFields>) => fits(buildCard(card.type, { ...f, ...next }));
 

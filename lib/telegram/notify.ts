@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { CapabilityType, DeepAnalysis, SummaryPoint } from "../analysis/card";
+import { parseStoredPublicCard, type CapabilityType, type DeepAnalysis, type SummaryPoint } from "../analysis/card";
 import { loadScenarios } from "../analysis/scenarios";
 import type { InlineKeyboardMarkup, TelegramApi } from "./api";
 import { OWNER_MEMBER_ID } from "../members/members";
@@ -34,6 +34,8 @@ export interface Candidate {
   errorCode: string | null;
   /** Whether the card already carries a stored deep analysis — renders the 🔬 已深挖 line. */
   deepAnalyzed?: boolean;
+  /** Raw `capabilities.public_card` jsonb; parsed (bad data -> none) in {@link buildFormatInput}. */
+  publicCard?: unknown;
 }
 
 export interface NotifyTickDeps {
@@ -71,6 +73,7 @@ export function buildFormatInput(candidate: Candidate, scenarioLabel: Map<string
     score: candidate.score,
     scoreReason: candidate.scoreReason,
     deepAnalyzed: candidate.deepAnalyzed ?? false,
+    publicCard: parseStoredPublicCard(candidate.publicCard),
     updatedAt: candidate.updatedAt.toISOString()
   };
   return input;
@@ -86,7 +89,7 @@ const CANDIDATE_COLUMNS = `cb.id, cb.capture_id AS "captureId", cb.title, cb.typ
             cb.suggested_verdict AS "suggestedVerdict", cb.suggested_reason AS "suggestedReason",
             cb.summary, cb.summary_points AS "summaryPoints", cb.tags, cb.scenarios, cb.serial, cb.score, cb.score_reason AS "scoreReason",
             cb.verdict, cb.updated_at AS "updatedAt",
-            (cb.deep_analysis IS NOT NULL) AS "deepAnalyzed",
+            (cb.deep_analysis IS NOT NULL) AS "deepAnalyzed", cb.public_card AS "publicCard",
             c.telegram_chat_id AS "telegramChatId", c.telegram_message_id AS "telegramMessageId",
             lr.state AS "runState", lr.error_code AS "errorCode"`;
 

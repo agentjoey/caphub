@@ -3,6 +3,8 @@ import { errorLabel, typeLabel, usageLabel } from "../library/labels";
 import { formatSerial } from "../library/serial";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
 import { publicBaseUrl } from "./capture";
+import type { StoredPublicCard } from "../analysis/card";
+import { formatPublicCardHtml } from "./public-card-format";
 import { encodeDecision } from "./router";
 import type { DecisionAction } from "./router";
 
@@ -56,6 +58,8 @@ export interface DecidedCardInput {
   updatedAt: string;
   /** Whether the card already carries a stored deep analysis — adds the 🔬 已深挖 line (M3.6 Task 4). */
   deepAnalyzed?: boolean;
+  /** The plain-language public card (A1-4); null/absent for an old card — its output is then unchanged. */
+  publicCard?: StoredPublicCard | null;
 }
 
 /**
@@ -235,6 +239,11 @@ function deepButton(id: string, updatedAt: string) {
   return { text: "🔬 深度分析", callback_data: encodeDecision("deep", id, updatedAt) };
 }
 
+/** The public card block as one extra line/paragraph after the title, or none. */
+function publicCardBlock(card: DecidedCardInput): string[] {
+  return card.publicCard ? [formatPublicCardHtml(card.publicCard)] : [];
+}
+
 function formatKeep(card: DecidedCardInput): FormattedMessage {
   const serial = formatSerial(card.type, card.serial);
   const header = serial ? `✅ 已保留 · ${escapeHtml(serial)}` : "✅ 已保留";
@@ -242,6 +251,7 @@ function formatKeep(card: DecidedCardInput): FormattedMessage {
     const lines = [
       header,
       `<b>${escapeHtml(f.title)}</b>`,
+      ...publicCardBlock(card),
       metaLine(card),
       scenariosLine(f.scenarioLabels),
       tagsLine(f.tags)
@@ -263,7 +273,7 @@ function formatKeep(card: DecidedCardInput): FormattedMessage {
 
 function formatDiscard(card: DecidedCardInput): FormattedMessage {
   const build = (f: ShrinkableFields) => {
-    const lines = ["🗑 已丢弃", `<b>${escapeHtml(f.title)}</b>`, escapeHtml(f.body ?? "")];
+    const lines = ["🗑 已丢弃", `<b>${escapeHtml(f.title)}</b>`, ...publicCardBlock(card), escapeHtml(f.body ?? "")];
     const score = scoreLine(card.score, card.scoreReason);
     if (score) lines.push(score);
     lines.push(libraryLinkHtml(card.id, "详情"));
@@ -290,6 +300,7 @@ function formatPending(card: DecidedCardInput): FormattedMessage {
   const build = (f: ShrinkableFields) => {
     const paragraphs = [
       `<b>${escapeHtml(f.title)}</b>`,
+      ...publicCardBlock(card),
       `建议：${suggestedVerdictLabel(card.suggestedVerdict)} · ${escapeHtml(card.suggestedReason)}`,
       `总结：${escapeHtml(f.body ?? "")}`
     ];

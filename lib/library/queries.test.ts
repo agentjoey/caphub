@@ -8,6 +8,14 @@ function recorder(rows: unknown[][]) {
 }
 
 describe("library queries", () => {
+  it("listPending selects public_card and parses it; bad or missing jsonb becomes null", async () => {
+    const card = { hook: "h", does: [{ trigger: "a", result: "b" }, { trigger: "c", result: "d" }], verified: ["v"], good_for: ["g"], not_for: ["n"], setup: "ready" };
+    const { pool, calls } = recorder([[{ id: "1", publicCard: card }, { id: "2", publicCard: { hook: 1 } }, { id: "3", publicCard: null }], [{ total: "3" }]]);
+    const { items } = await listPending(pool, { page: 1 });
+    expect(calls[0].text).toContain("cb.public_card");
+    expect(items.map((r) => r.publicCard?.hook ?? null)).toEqual(["h", null, null]);
+  });
+
   it("listPending filters pending, not deleted, newest first, paged", async () => {
     const { pool, calls } = recorder([[], [{ total: "0" }]]);
     await listPending(pool, { page: 2 });
