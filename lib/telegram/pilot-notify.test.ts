@@ -229,7 +229,7 @@ describe("runPilotNotify", () => {
   });
 
   it("failed + OBJECT_UNAVAILABLE says the original image is gone; other failures say something went wrong", async () => {
-    for (const [errorCode, text] of [["OBJECT_UNAVAILABLE", PILOT_TEXT.objectGone], ["MODEL_ERROR", PILOT_TEXT.failed], [null, PILOT_TEXT.failed]] as const) {
+    for (const [errorCode, text] of [["OBJECT_UNAVAILABLE", PILOT_TEXT.objectGone], ["NOT_AI_RELATED", PILOT_TEXT.notAiRelated], ["MODEL_ERROR", PILOT_TEXT.failed], [null, PILOT_TEXT.failed]] as const) {
       const { pool, calls } = fakePool({ runs: [runRow({ state: "failed", errorCode })] });
       const { api, edited } = fakeApi();
       expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("notified");

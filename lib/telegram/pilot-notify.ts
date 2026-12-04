@@ -68,7 +68,9 @@ async function markPilotNotified(pool: Pool, run: PilotRun): Promise<void> {
 
 async function buildMessage(pool: Pool, run: PilotRun): Promise<{ text: string; replyMarkup?: InlineKeyboardMarkup }> {
   if (run.state === "failed") {
-    return { text: run.errorCode === "OBJECT_UNAVAILABLE" ? PILOT_TEXT.objectGone : PILOT_TEXT.failed };
+    const failedText = run.errorCode === "OBJECT_UNAVAILABLE" ? PILOT_TEXT.objectGone
+      : run.errorCode === "NOT_AI_RELATED" ? PILOT_TEXT.notAiRelated : PILOT_TEXT.failed;
+    return { text: failedText };
   }
   const itemId = await findLiveItemId(pool, run.memberId, run.captureId);
   const card = itemId ? await getMemberItemCard(pool, run.memberId, itemId) : null;

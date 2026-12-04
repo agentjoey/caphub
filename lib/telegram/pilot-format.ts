@@ -12,7 +12,7 @@ import { truncate } from "./router";
 
 export const PILOT_TEXT: {
   intro: string; registered: string; full: string; limited: string; verifying: string; stillVerifying: string;
-  help: string; searchUsage: string; notFound: string; deleted: string; objectGone: string; failed: string;
+  help: string; searchUsage: string; notFound: string; deleted: string; objectGone: string; notAiRelated: string; failed: string;
   listEmpty: string; searchEmpty: string;
 } = {
   intro: [
@@ -31,6 +31,7 @@ export const PILOT_TEXT: {
   notFound: "找不到这条收藏，可能已经删掉了。",
   deleted: "已删除这条收藏。",
   objectGone: "原图已过期，请重新发一次截图。",
+  notAiRelated: "这条内容看起来和 AI 没什么关系，就不收藏了。",
   failed: "出了点问题，请稍后重试。",
   listEmpty: "还没有收藏。发一张截图、一个链接或一段文字试试。",
   searchEmpty: "没有找到相关的收藏。"

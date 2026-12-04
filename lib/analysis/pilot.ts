@@ -13,8 +13,8 @@ import { mergeSourceFacts } from "./enrich";
 import type { Material } from "./material";
 import { budgetFor, extractMaterial, loadCapture, loadMaterial, runSearch, TIMEOUTS, type CaptureRow, type PipelineDeps } from "./pipeline";
 import { collectPrompts } from "./prompt-locate";
-import { reasonPrompt, searchQuery } from "./prompts";
-import { cardSchemaFor, loadScenarios } from "./scenarios";
+import { pilotReasonPrompt, searchQuery } from "./prompts";
+import { loadScenarios, pilotCardSchemaFor } from "./scenarios";
 import { runStructured, withTimeout } from "./structured";
 
 /** R5: a hit entity's source facts are refreshed when older than this. */
@@ -174,10 +174,13 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   if (!scenarios.length) throw new Error("no scenarios configured in caphub_v2.scenarios; cannot run reason step");
   const card = await runStructured({
     pool: deps.pool, runId: lease.runId, step: "reason", call: deps.reason,
-    prompt: reasonPrompt({ material, extraction, sources: search.sources, similar: [], existingTags: [], scenarios }),
-    schemaName: "capability_card", schema: cardSchemaFor(scenarios.map((s) => s.slug), undefined, []),
+    prompt: pilotReasonPrompt({ material, extraction, sources: search.sources, scenarios }),
+    schemaName: "pilot_card", schema: pilotCardSchemaFor(scenarios.map((s) => s.slug)),
     budget, timeoutMs: TIMEOUTS.reason, signal
   });
+  // R5: a capture that has nothing to do with AI is dropped before any embedding or write, so
+  // it leaves no entity, item or verification event. The run itself still counts toward the quota.
+  if (!card.ai_related) throw Object.assign(new Error("NOT_AI_RELATED"), { code: "NOT_AI_RELATED" });
   const found = collectPrompts({ material, extraction, locators: card.prompt_locators });
 
   const content: EntityContent = {
@@ -185,7 +188,9 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     summaryPoints: scrubDeep(card.summary_points), playbook: scrubDeep(card.playbook),
     // Verbatim prompts come from the submission itself, never from the model.
     prompts: found.prompts,
-    sourceUrl: card.source_url, sourceFacts: scrubDeep(card.source_facts)
+    sourceUrl: card.source_url, sourceFacts: scrubDeep(card.source_facts),
+    // R6: the public card is stored scrubbed, with ai_related beside its fields.
+    card: { public_card: { ...scrubDeep(card.public_card), ai_related: true } }
   };
   const entityAnchors = newEntityAnchors(capture, extraction, card);
   const chosen = scenarios.filter((s) => card.scenarios.includes(s.slug));
