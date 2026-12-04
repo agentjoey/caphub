@@ -6,6 +6,7 @@ import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 import { encodePilotCallback } from "./pilot-router";
 import { formatPublicCardHtml } from "./public-card-format";
 import { truncate } from "./router";
+import { telegramTextLength } from "./text-length";
 
 // Pilot-facing copy and cards. Everything is sent with parse_mode HTML, so the copy below must
 // stay free of `<`, `>` and `&`, and every card field is escaped. Nothing here may reveal how a
@@ -61,7 +62,7 @@ function pilotTypeLabel(type: string): string {
 }
 
 function fits(text: string): boolean {
-  return Array.from(text).length <= TELEGRAM_MESSAGE_MAX_LEN;
+  return telegramTextLength(text) <= TELEGRAM_MESSAGE_MAX_LEN;
 }
 
 /** Halves a raw (pre-escape) value until `ok` accepts it, so a cut never lands inside markup. */

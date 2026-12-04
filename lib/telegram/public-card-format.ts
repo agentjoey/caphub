@@ -1,5 +1,6 @@
 import type { StoredPublicCard } from "../analysis/card";
 import { escapeHtml } from "./api";
+import { telegramTextLength } from "./text-length";
 
 // Telegram HTML for the public card (A1-4, R8). Pure; every dynamic value is escaped.
 
@@ -35,7 +36,7 @@ function build(card: StoredPublicCard, keep: Keep): string {
 
 /**
  * hook → 能帮你干什么 → 验证结论 → 适合 / 不适合 → 上手成本 → 注意 (if any) → 用法 (each tagged
- * 原文 / 推断). Over `maxChars` (default {@link PUBLIC_CARD_MAX_LEN}) codepoints the 用法 section goes first, then 验证结论.
+ * 原文 / 推断). Over `maxChars` (default {@link PUBLIC_CARD_MAX_LEN}) Telegram-counted characters (tags stripped, entities decoded, UTF-16) the 用法 section goes first, then 验证结论.
  * HTML escaping can multiply a field's length (`&` becomes `&amp;`), so as a last resort for hostile
  * text 注意 and the third / fourth 能帮你干什么 line go too, keeping the message sendable.
  */
@@ -49,7 +50,7 @@ export function formatPublicCardHtml(card: StoredPublicCard, opts: { maxChars?: 
   ];
   for (const keep of levels) {
     const text = build(card, keep);
-    if (Array.from(text).length <= maxChars) return text;
+    if (telegramTextLength(text) <= maxChars) return text;
   }
   return build(card, levels[levels.length - 1]);
 }

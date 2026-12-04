@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { TelegramError } from "./errors";
 import { PUBLIC_CARD } from "./public-card.fixture";
-import { runNotifyTick, type NotifyTickDeps } from "./notify";
+import { combineNotifyStates, runNotifyTick as runNotifyParts, type NotifyTickDeps } from "./notify";
+
+/** The combined state most tests assert on; the per-part result has its own describe below. */
+async function runNotifyTick(deps: NotifyTickDeps, signal: AbortSignal) {
+  return combineNotifyStates(await runNotifyParts(deps, signal));
+}
 
 const SCENARIO_ROWS = [
   { slug: "coding", label_zh: "编程", label_en: "Coding", keywords: [] },
@@ -577,5 +582,54 @@ describe("runNotifyTick — pilot push", () => {
     const noneApi = fakeApi();
     await runNotifyTick({ pool: none.pool, api: noneApi, ownerChatId: 1000 }, new AbortController().signal);
     expect((badApi.edited as Array<{ text: string }>)[0].text).toBe((noneApi.edited as Array<{ text: string }>)[0].text);
+  });
+});
+
+describe("runNotifyTick — per-part result and skip", () => {
+  const PILOT_RUN = { runId: "run_p", captureId: "cap_p", memberId: "mem_a", state: "failed", errorCode: null, telegramChatId: "2000", telegramMessageId: "55" };
+
+  function poolWithPilotRun(pilotRows: Array<Record<string, unknown>>, ownerRows: Array<Record<string, unknown>> = []) {
+    const owner = fakePool(ownerRows);
+    const query = async (text: string, values: unknown[] = []) => {
+      if (text.includes("SELECT * FROM (")) { owner.calls.push({ text, values }); return { rows: pilotRows }; }
+      return (owner.pool as { query: (t: string, v: unknown[]) => Promise<unknown> }).query(text, values);
+    };
+    return { pool: { query } as never, calls: owner.calls };
+  }
+  const failPilotChat = () => fakeApi({
+    editMessageText: async (p: { chatId: string | number }) => {
+      if (String(p.chatId) === "2000") throw new TelegramError(500, "boom");
+      return true;
+    }
+  } as never);
+
+  it("reports the owner and pilot states separately", async () => {
+    const { pool } = poolWithPilotRun([PILOT_RUN], [candidateRow()]);
+    const result = await runNotifyParts({ pool, api: failPilotChat(), ownerChatId: 1000 }, new AbortController().signal);
+    expect(result).toEqual({ owner: "notified", pilot: "error" });
+  });
+
+  it("does not run a skipped part", async () => {
+    const { pool, calls } = poolWithPilotRun([PILOT_RUN], [candidateRow()]);
+    const api = fakeApi();
+    const result = await runNotifyParts({ pool, api, ownerChatId: 1000 }, new AbortController().signal, { pilot: true });
+    expect(result).toEqual({ owner: "notified", pilot: "skipped" });
+    expect((api.edited as Array<{ chatId: string }>).map((e) => e.chatId)).toEqual(["1000"]);
+    expect(calls.filter((c) => c.text.includes("SELECT * FROM (")).length).toBe(0);
+  });
+
+  it("a part that throws reports error without taking the other down", async () => {
+    const { pool } = poolWithPilotRun([PILOT_RUN]);
+    const query = (pool as unknown as { query: (t: string, v: unknown[]) => Promise<unknown> }).query;
+    const throwing = { query: async (t: string, v: unknown[]) => { if (t.includes("FROM caphub_v2.capabilities")) throw new Error("boom"); return query(t, v); } } as never;
+    const result = await runNotifyParts({ pool: throwing, api: fakeApi(), ownerChatId: 1000 }, new AbortController().signal);
+    expect(result.owner).toBe("error");
+    expect(result.pilot).not.toBe("skipped");
+  });
+
+  it("combines: error beats notified beats idle; skipped counts as idle", () => {
+    expect(combineNotifyStates({ owner: "notified", pilot: "error" })).toBe("error");
+    expect(combineNotifyStates({ owner: "skipped", pilot: "notified" })).toBe("notified");
+    expect(combineNotifyStates({ owner: "skipped", pilot: "idle" })).toBe("idle");
   });
 });

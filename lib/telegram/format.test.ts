@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { telegramTextLength } from "./text-length";
 import { errorLabel } from "../library/labels";
 import { decodeDecision } from "./router";
 import { formatDeepSummary, formatResult, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput, type FailedCardInput } from "./format";
@@ -199,12 +200,12 @@ describe("formatResult — defensive message-length cap", () => {
     const manyTags = Array.from({ length: 2000 }, (_, i) => `标签${i}`);
     const manyScenarios = Array.from({ length: 500 }, (_, i) => `场景${i}`);
     const out = formatResult({ ...base, tags: manyTags, scenarioLabels: manyScenarios });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
   });
 
   it("leaves a normal-sized card untouched", () => {
     const out = formatResult(base);
-    expect(Array.from(out.text).length).toBeLessThan(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThan(TELEGRAM_MESSAGE_MAX_LEN);
   });
 
   /**
@@ -220,7 +221,7 @@ describe("formatResult — defensive message-length cap", () => {
     const manyScenarios = Array.from({ length: 2000 }, (_, i) => `场景${i}`);
     const hugeTitle = "长".repeat(5000);
     const out = formatResult({ ...base, title: hugeTitle, tags: manyTags, scenarioLabels: manyScenarios });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect(out.text).toContain('<a href="https://caphub.agentjoey.ai/library/cab_deadbeefcafef00d">详情</a>');
     expect((out.text.match(/</g) ?? []).length).toBe((out.text.match(/>/g) ?? []).length);
   });
@@ -234,7 +235,7 @@ describe("formatResult — defensive message-length cap", () => {
       tags: Array.from({ length: 3000 }, (_, i) => `tag${i}`),
       scenarioLabels: Array.from({ length: 1000 }, (_, i) => `场景${i}`)
     });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect((out.text.match(/</g) ?? []).length).toBe((out.text.match(/>/g) ?? []).length);
     // The keep/discard/rerun buttons (fixed, id-based callback_data) are unaffected by shrinking.
     expect(out.replyMarkup?.inline_keyboard).toHaveLength(2);
@@ -242,7 +243,7 @@ describe("formatResult — defensive message-length cap", () => {
 
   it("stays within the limit and well-formed for a discard card with a huge reason and title", () => {
     const out = formatResult({ ...base, status: "discard", title: "题".repeat(4000), suggestedReason: "由".repeat(4000) });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect(out.text).toContain('<a href="https://caphub.agentjoey.ai/library/cab_deadbeefcafef00d">详情</a>');
     expect((out.text.match(/</g) ?? []).length).toBe((out.text.match(/>/g) ?? []).length);
   });
@@ -355,7 +356,7 @@ describe("formatResult — summary points (M3.8)", () => {
       summary: "字".repeat(300),
       summaryPoints: Array.from({ length: 200 }, (_, i) => ({ label: `标签${i}`, text: "说".repeat(200) }))
     });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect((out.text.match(/</g) ?? []).length).toBe((out.text.match(/>/g) ?? []).length);
     expect((out.text.match(/<b>/g) ?? []).length).toBe((out.text.match(/<\/b>/g) ?? []).length);
     // The card's own lines survive: shrinking drops points, it does not eat the 建议/总结 text.
@@ -368,7 +369,7 @@ describe("formatResult — summary points (M3.8)", () => {
       status: "pending",
       summaryPoints: Array.from({ length: 100 }, (_, i) => ({ label: `标签${i}`, text: "说".repeat(100) }))
     });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect(out.text).toContain("标签：rag、web-scraping");
   });
 });
@@ -408,7 +409,7 @@ describe("formatResult — public card (A1-4)", () => {
         usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
       }
     });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
   });
 
   it("sheds 用法 from a large public block before cutting the owner's summary and points", () => {
@@ -423,7 +424,7 @@ describe("formatResult — public card (A1-4)", () => {
       cautions: [big(60), big(60), big(60)],
       usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: big(300), basis: "source" as const }))
     };
-    const alone = Array.from(formatPublicCardHtml(publicCard)).length;
+    const alone = telegramTextLength(formatPublicCardHtml(publicCard));
     expect(alone).toBeGreaterThan(3200);
     expect(alone).toBeLessThanOrEqual(3800);
     const out = formatResult({
@@ -431,7 +432,7 @@ describe("formatResult — public card (A1-4)", () => {
       summary: "摘".repeat(300),
       summaryPoints: [{ label: "定位", text: "要点甲".repeat(60) }, { label: "用法", text: "要点乙".repeat(60) }]
     });
-    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect(out.text).toContain("总结：" + "摘".repeat(300));
     expect(out.text).toContain("要点甲");
     expect(out.text).toContain("要点乙");

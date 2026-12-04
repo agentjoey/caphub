@@ -6,6 +6,7 @@ import { publicBaseUrl } from "./capture";
 import { formatPublicCardHtml } from "./public-card-format";
 import { encodeDecision } from "./router";
 import type { DecisionAction } from "./router";
+import { telegramTextLength } from "./text-length";
 
 /** Summaries are truncated to this many codepoints in the "pending" card. */
 export const PENDING_SUMMARY_MAX_LEN = 300;
@@ -119,7 +120,7 @@ function libraryLinkHtml(id: string, label: string): string {
 }
 
 function withinMessageLimit(text: string): boolean {
-  return Array.from(text).length <= TELEGRAM_MESSAGE_MAX_LEN;
+  return telegramTextLength(text) <= TELEGRAM_MESSAGE_MAX_LEN;
 }
 
 /** Card-derived plain-text (pre-escape) fields a formatter may need to shrink to fit {@link TELEGRAM_MESSAGE_MAX_LEN}. `body` is whichever free-text field the formatter has (the pending card's summary, or the discard card's suggested reason) — shrunk first, ahead of tags/scenarios/title. */
@@ -246,7 +247,7 @@ function deepButton(id: string, updatedAt: string) {
  */
 function publicCardBlock(card: DecidedCardInput, others: string): string[] {
   if (!card.publicCard) return [];
-  const room = TELEGRAM_MESSAGE_MAX_LEN - Array.from(others).length - 2;
+  const room = TELEGRAM_MESSAGE_MAX_LEN - telegramTextLength(others) - 2;
   return [formatPublicCardHtml(card.publicCard, { maxChars: Math.max(0, room) })];
 }
 

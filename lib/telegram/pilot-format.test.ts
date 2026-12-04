@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MemberItem } from "../members/items";
 import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 import { PUBLIC_CARD } from "./public-card.fixture";
+import { telegramTextLength } from "./text-length";
 import { formatPilotCard, formatPilotList, PILOT_TEXT, type PilotCardInput } from "./pilot-format";
 
 const CARD: PilotCardInput = {
@@ -83,7 +84,7 @@ describe("formatPilotCard", () => {
       ...CARD, title: huge, summary: huge,
       summaryPoints: [{ label: huge, text: huge }, { label: "x", text: huge }, { label: "y", text: huge }]
     });
-    expect(Array.from(text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect(text).toMatch(/^<b>/);
   });
 });
@@ -147,6 +148,18 @@ describe("formatPilotCard — public card (A1-4)", () => {
         usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
       }
     });
-    expect(Array.from(text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+  });
+});
+
+describe("formatPilotCard — Telegram-counted length", () => {
+  it("emoji count as two units, so a codepoint-sized message is still cut to fit", () => {
+    const { text } = formatPilotCard({ ...CARD, summary: "😀".repeat(3000), summaryPoints: [{ label: "a", text: "😀".repeat(2000) }] });
+    expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+  });
+
+  it("entities count as one character, so an ampersand-heavy field is not over-shrunk", () => {
+    const { text } = formatPilotCard({ ...CARD, summary: "&".repeat(3500), summaryPoints: [] });
+    expect(text).toContain("&amp;".repeat(3000));
   });
 });
