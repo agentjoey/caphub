@@ -441,6 +441,12 @@ describe("PUBLIC_CARD_INSTRUCTIONS", () => {
     expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/一律标 inferred/);
   });
 
+  it("nests the fields in public_card and keeps public_card.usage apart from the top-level usage", () => {
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("以下字段都放在 public_card 对象里");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("public_card.usage（不是顶层的 usage");
+    expect(PUBLIC_CARD_INSTRUCTIONS).not.toMatch(/(^|\n)usage：/);
+  });
+
   it("defines ai_related as a top-level boolean about AI", () => {
     expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/ai_related（顶层字段[^）]*）：内容与 AI 有关/);
     expect(PUBLIC_CARD_INSTRUCTIONS).toContain("填 true，否则填 false");
