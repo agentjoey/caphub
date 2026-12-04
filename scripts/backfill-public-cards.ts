@@ -3,13 +3,19 @@ import { loadConfig } from "../lib/config";
 import { createPool } from "../lib/db/pool";
 import { createDeepSeekCall } from "../lib/providers/deepseek";
 
+const USAGE = "usage: backfill-public-cards [--apply] [--limit=<positive integer>]";
+
 export function parseArgs(args: string[]): { apply: boolean; limit: number | undefined } {
-  const apply = args.includes("--apply");
-  const limitArg = args.find((a) => a.startsWith("--limit="));
-  if (!limitArg) return { apply, limit: undefined };
-  const limit = Number.parseInt(limitArg.slice("--limit=".length), 10);
-  if (!Number.isInteger(limit) || limit <= 0) {
-    throw new Error(`--limit must be a positive integer, got: ${limitArg}`);
+  let apply = false;
+  let limit: number | undefined;
+  for (const arg of args) {
+    if (arg === "--apply") {
+      apply = true;
+    } else if (/^--limit=[1-9][0-9]*$/.test(arg)) {
+      limit = Number.parseInt(arg.slice("--limit=".length), 10);
+    } else {
+      throw new Error(`unrecognised argument: ${arg}\n${USAGE}`);
+    }
   }
   return { apply, limit };
 }
