@@ -381,6 +381,9 @@ export function enrichPrompt(subject: EnrichSubject, canonical: CanonicalResult,
     ].filter(Boolean).join(""),
     `score 给这个能力对 Joey 的 AI 价值打 1–5 分整数，${SCORE_RUBRIC}score_reason 用一句不超过 80 字的中文说明打分依据。`,
     "source_facts 是关于来源的客观事实（repo_url、stars、last_update、license、homepage）：只能填写上面「抓取来源」或「补充检索结果」中明确出现的内容，不能推测、不能凭经验填写；某一项没有明确出现就留空。",
-    "open_questions 列出改写后仍然存在、需要进一步核实的问题（0–3 条，每条 ≤ 30 字）：把第一轮遗留问题中，这次抓取/检索已经解决的去掉，仍未解决的保留，也可以基于这次新看到的信息发现新的疑问；已经解决就不要再列进去，宁可留空也不要为了填满硬凑。"
+    "open_questions 列出改写后仍然存在、需要进一步核实的问题（0–3 条，每条 ≤ 30 字）：把第一轮遗留问题中，这次抓取/检索已经解决的去掉，仍未解决的保留，也可以基于这次新看到的信息发现新的疑问；已经解决就不要再列进去，宁可留空也不要为了填满硬凑。",
+    "改写时同时重写面向普通用户的说明卡：public_card 必须输出为嵌套对象，hook、does、verified、good_for、not_for、setup、cautions、usage 都放在 public_card 里，ai_related 放在顶层；上面「抓取来源」和「补充检索结果」里新核实的事实要体现在 public_card.verified。",
+    PUBLIC_CARD_INSTRUCTIONS,
+    PUBLIC_CARD_OWNER_GUARD
   ].filter(Boolean).join("\n\n");
 }

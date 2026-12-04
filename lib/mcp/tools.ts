@@ -101,7 +101,9 @@ function toDetailOutput(detail: CapabilityDetail) {
     scenarios: detail.scenarios,
     openQuestions: detail.openQuestions,
     deepAnalysis: detail.deepAnalysis,
-    prompts: detail.prompts.map((p) => p.text)
+    prompts: detail.prompts.map((p) => p.text),
+    promptUnresolved: detail.promptUnresolved,
+    publicCard: detail.publicCard
   };
 }
 

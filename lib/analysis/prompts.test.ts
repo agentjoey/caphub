@@ -282,6 +282,13 @@ describe("enrichPrompt", () => {
     tags: ["web-scraping"], source_url: "https://github.com/a/b", open_questions: [], pinned: false
   };
 
+  it("asks for the nested public_card and states the owner guard", () => {
+    const prompt = enrichPrompt(subject, null, []);
+    expect(prompt).toContain(PUBLIC_CARD_INSTRUCTIONS);
+    expect(prompt).toContain(PUBLIC_CARD_OWNER_GUARD);
+    expect(prompt).toContain("放在 public_card 里");
+  });
+
   it("includes the subject's existing summary_points, rendered as **label。** text", () => {
     const prompt = enrichPrompt(subject, null, []);
     expect(prompt).toContain("**定位。** 自适应反爬抓取库");

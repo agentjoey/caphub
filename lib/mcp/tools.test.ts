@@ -71,6 +71,8 @@ describe("mcp tools", () => {
     expect(res).toMatchObject({ serial: "TOL-0031", title: "GSAP", type: "tool", usage: "integrate" });
     // Deeper fields Task 3 adds beyond the search brief.
     expect(res).toHaveProperty("openQuestions", ["需要付费吗"]);
+    expect(res).toHaveProperty("publicCard");
+    expect(res).toHaveProperty("promptUnresolved", 0);
     expect(res).not.toHaveProperty("progress");
     expect(res).not.toHaveProperty("buildNotes");
   });
