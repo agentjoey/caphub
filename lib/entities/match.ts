@@ -133,9 +133,13 @@ export async function weeklyVerifiers(
   }));
 }
 
-/** Removes owner serials like `SKL-0157` plus their surrounding brackets and leading spaces. */
+/**
+ * Removes owner serials like `SKL-0157` plus their surrounding brackets and leading spaces, and
+ * collapses the doubled spaces that removal leaves behind (text without a serial is untouched).
+ */
 export function scrubOwnerRefs(text: string): string {
-  return text
+  const out = text
     .replace(/\s*[（(]\s*[A-Z]{3}-\d{4}\s*[)）]/g, "")
     .replace(/\s*(?<![A-Za-z0-9])[A-Z]{3}-\d{4}(?!\d)/g, "");
+  return out === text ? text : out.replace(/[ \t]{2,}/g, " ");
 }

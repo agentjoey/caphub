@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { embeddingText, toVectorLiteral } from "../analysis/embedding";
+import { linkOwnerCards, syncEntityFromOwnerCard } from "../entities/link-owner";
 import { runErrorCode } from "./tick";
 
 const BATCH_SIZE = 20;
@@ -11,11 +12,14 @@ export interface EmbedCall {
 export interface EmbedTickDeps {
   pool: Pool;
   embed: EmbedCall;
+  /** Card-to-card similarity threshold for attaching owner cards to entities; omitted = skip linking. */
+  docThreshold?: number;
   log?: (o: Record<string, unknown>) => void;
 }
 
 interface Candidate {
   id: string;
+  entity_id: string | null;
   title: string;
   summary: string;
   summary_points: Array<{ label: string; text: string }>;
@@ -36,7 +40,7 @@ interface Candidate {
  */
 export async function runEmbedTick(deps: EmbedTickDeps, signal: AbortSignal): Promise<"idle" | "embedded" | "error"> {
   const { rows } = await deps.pool.query<Candidate>(
-    `SELECT c.id, c.title, c.summary, c.summary_points, c.tags, c.updated_at,
+    `SELECT c.id, c.entity_id, c.title, c.summary, c.summary_points, c.tags, c.updated_at,
        COALESCE(array_agg(s.label_zh) FILTER (WHERE s.slug IS NOT NULL), '{}') AS label_zh,
        COALESCE(array_agg(s.label_en) FILTER (WHERE s.slug IS NOT NULL), '{}') AS label_en
      FROM caphub_v2.capabilities c
@@ -46,7 +50,10 @@ export async function runEmbedTick(deps: EmbedTickDeps, signal: AbortSignal): Pr
      ORDER BY c.updated_at
      LIMIT ${BATCH_SIZE}`
   );
-  if (rows.length === 0) return "idle";
+  if (rows.length === 0) {
+    await linkCards(deps);
+    return "idle";
+  }
 
   const texts = rows.map((r) => embeddingText({ title: r.title, summary: r.summary, summaryPoints: r.summary_points, tags: r.tags, scenarioLabels: [...r.label_zh, ...r.label_en] }));
   let vectors: Array<number[] | undefined>;
@@ -94,15 +101,34 @@ export async function runEmbedTick(deps: EmbedTickDeps, signal: AbortSignal): Pr
          WHERE id = $1 AND date_trunc('milliseconds', updated_at) = $3::timestamptz`,
         [row.id, toVectorLiteral(vector), row.updated_at]
       );
-      if (result.rowCount) written += 1;
-      else skipped += 1;
+      if (result.rowCount) {
+        written += 1;
+        if (row.entity_id) {
+          try {
+            await syncEntityFromOwnerCard(deps.pool, row.entity_id, row.id);
+          } catch (syncError) {
+            deps.log?.({ embed: "entity-sync-failed", capability: row.id, code: runErrorCode(syncError) });
+          }
+        }
+      } else skipped += 1;
     } catch (error) {
       deps.log?.({ embed: "row-failed", capability: row.id, code: runErrorCode(error) });
       skipped += 1;
     }
   }
   deps.log?.({ embed: "done", written, skipped });
+  await linkCards(deps);
   if (written > 0) return "embedded";
   if (embedFailed) return "error";
   return "idle";
+}
+
+async function linkCards(deps: EmbedTickDeps): Promise<void> {
+  if (deps.docThreshold === undefined) return;
+  try {
+    const linked = await linkOwnerCards(deps.pool, { docThreshold: deps.docThreshold, limit: BATCH_SIZE }, deps.log);
+    if (linked > 0) deps.log?.({ entityLink: "done", linked });
+  } catch (error) {
+    deps.log?.({ entityLink: "failed", error: error instanceof Error ? error.message : String(error) });
+  }
 }

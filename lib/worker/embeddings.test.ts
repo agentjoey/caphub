@@ -202,4 +202,15 @@ describe("runEmbedTick", () => {
     await runEmbedTick({ pool, embed, log: (o) => logs.push(o) }, new AbortController().signal);
     expect(JSON.stringify(logs)).not.toMatch(/SECRET TITLE/);
   });
+
+  it("syncs a linked entity after re-embedding and runs owner linking with the threshold", async () => {
+    const rows = [{ id: "cab_1", entity_id: "ent_1", title: "T1", summary: "S1", summary_points: [], tags: [], updated_at: updatedAt, label_zh: [], label_en: [] }];
+    const { pool, calls } = fakePool(rows, [1]);
+    const embed = { embed: async (texts: string[]) => texts.map(() => Array(768).fill(0.1)) };
+    const logs: Record<string, unknown>[] = [];
+    expect(await runEmbedTick({ pool, embed, docThreshold: 0.96, log: (o) => logs.push(o) }, new AbortController().signal)).toBe("embedded");
+    expect(calls.some((c) => c.text.includes("verdict = 'keep'") && c.values[0] === "ent_1")).toBe(true);
+    // fakePool has no connect(), so linking fails; the tick must still log it and return normally.
+    expect(logs.some((l) => l.entityLink === "failed" || l.linkOwner === "failed" || l.entityLink === "done")).toBe(true);
+  });
 });

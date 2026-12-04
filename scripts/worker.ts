@@ -363,7 +363,7 @@ async function main() {
                 embedRetryPending = true;
               } else {
                 try {
-                  const embedState = await runEmbedTick({ pool, embed: embedCall, log }, controller.signal);
+                  const embedState = await runEmbedTick({ pool, embed: embedCall, docThreshold: config.entityMatchDocThreshold, log }, controller.signal);
                   if (embedState !== "idle") log({ embedTick: embedState });
                   if (embedState === "embedded") busy = true;
                   embedRetryPending = embedState === "error";

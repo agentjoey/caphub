@@ -37,6 +37,10 @@ describe("scrubOwnerRefs", () => {
     expect(scrubOwnerRefs("类似工具（TOL-0012）")).toBe("类似工具");
     expect(scrubOwnerRefs("类似工具 (TOL-0012) 更好")).toBe("类似工具 更好");
   });
+  it("collapses doubled spaces left by a removal", () => {
+    expect(scrubOwnerRefs("与 SKL-0157 和 TOL-0012 重叠")).toBe("与 和 重叠");
+    expect(scrubOwnerRefs("a  b")).toBe("a  b");
+  });
   it("leaves other text alone", () => {
     expect(scrubOwnerRefs("GPT-4 and ABCD-0001")).toBe("GPT-4 and ABCD-0001");
   });
