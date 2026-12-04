@@ -99,22 +99,15 @@ describe("runNotifyTick", () => {
     expect(failed.replyMarkup?.inline_keyboard.length).toBeGreaterThan(0);
   });
 
-  // Regression (M3.5 walkthrough): this push EDITS the card's stored Telegram message, which for
-  // a self-build card may be the `/todo` card the owner is looking at. A failed rerun must not
-  // replace it with the bare 分析失败 card — the 进度 line and the progress buttons have to stay.
-  it("keeps a self-build card (kept, reference, in progress) as a todo card when its latest run failed, with a failure note", async () => {
+  it("renders a kept reference card whose latest run failed as the plain 分析失败 card — no self-build card or buttons", async () => {
     const { pool } = fakePool([
-      candidateRow({ id: "cab_todo", verdict: "keep", usage: "reference", progress: "building", runState: "failed", errorCode: "TIMEOUT" })
+      candidateRow({ id: "cab_ref", verdict: "keep", usage: "reference", runState: "failed", errorCode: "TIMEOUT" })
     ]);
     const api = fakeApi();
     await runNotifyTick({ pool, api, ownerChatId: 1000 }, new AbortController().signal);
     const [edit] = api.edited as Array<{ text: string; replyMarkup?: { inline_keyboard: Array<Array<{ text?: string }>> } }>;
-    expect(edit.text).not.toContain("❌ 分析失败");
-    expect(edit.text).toContain("进度：自研中");
-    expect(edit.text).toContain("上次分析失败：模型响应超时");
-    expect(edit.replyMarkup?.inline_keyboard.map((row) => row.map((b) => b.text))).toEqual([
-      ["🔨 开始自研", "✅ 已完成"], ["🚫 放弃", "🔗 去 web"], ["♻️ 重跑分析"], ["🔬 深度分析"]
-    ]);
+    expect(edit.text).toBe("❌ 分析失败 · 模型响应超时");
+    expect(edit.replyMarkup?.inline_keyboard.map((row) => row.map((b) => b.text))).toEqual([["♻️ 重跑分析"]]);
   });
 
   it("falls back to sendMessage when there is no stored receipt message id, and records the new id", async () => {
@@ -423,7 +416,7 @@ function fakePoolWithDeepRuns(deepRows: Array<Record<string, unknown>>) {
 
 // Regression (M3.6 fix round 2): the candidate lateral used to take the capture's newest run of
 // ANY kind. Deep runs were unreachable before Task 4; once they exist, a failed deep run would
-// re-render the card as 「分析失败」 (and put a false 上次分析失败 note on a /todo card), and a
+// re-render the card as 「分析失败」, and a
 // queued one would hold up a genuinely pending card's push.
 describe("runNotifyTick — a deep run is not the card's analysis run", () => {
   it("scopes the latest-run lookup to kind = 'analysis'", async () => {

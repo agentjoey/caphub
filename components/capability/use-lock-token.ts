@@ -7,8 +7,8 @@ import { useState } from "react";
  * row: the panel advances it locally from its own action's result, and re-seeds it whenever the
  * server sends down a newer one.
  *
- * Both detail-page panels (ProgressControl and DetailActions) can bump the same row's
- * `updated_at`, and after either one saves it calls `router.refresh()`, which re-renders the
+ * Several detail-page panels (DetailActions, StatusControl, OverlapNotice) can bump the same
+ * row's `updated_at`, and after any one saves it calls `router.refresh()`, which re-renders the
  * server component with the new token but does NOT remount the panels. Without this re-seed the
  * panel that didn't save keeps comparing against the token it first mounted with and spuriously
  * CONFLICTs on its next action. Keying the panels on `updatedAt` used to force that remount, but

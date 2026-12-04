@@ -1,19 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CapabilityDetail } from "../library/queries";
 
-const { setProgressMock, appendBuildNoteMock } = vi.hoisted(() => ({
-  setProgressMock: vi.fn(),
-  appendBuildNoteMock: vi.fn()
-}));
-
-vi.mock("../library/actions", () => ({ setProgress: setProgressMock }));
-vi.mock("../library/build-notes", async () => {
-  const actual = await vi.importActual<typeof import("../library/build-notes")>("../library/build-notes");
-  return { ...actual, appendBuildNote: appendBuildNoteMock };
-});
-
 import { PAGE_SIZE } from "../library/queries";
-import { appendNote, getCapability, getStats, listRecent, listToBuild, MAX_ITEMS, resolveSerial, searchCapabilities, setBuildProgress } from "./tools";
+import { getCapability, getStats, listRecent, MAX_ITEMS, resolveSerial, searchCapabilities } from "./tools";
 
 const fakePool = (rows: unknown[]) => ({ query: vi.fn().mockResolvedValue({ rows, rowCount: rows.length }) });
 
@@ -29,11 +18,9 @@ function detailRow(overrides: Partial<CapabilityDetail> = {}) {
     tags: ["animation"], sourceUrl: null,
     serial: 31, scenarios: ["web-dev"],
     score: 4, scoreReason: "solid", sourceFacts: {},
-    progress: "todo", progressLink: null, progressAt: null,
     reviewNote: null, reviewRequestedAt: null, reviewError: null,
     status: "active", supersededBy: null, statusAt: null, statusNote: null,
     overlap: { relation: "none", target: null, reason: "" },
-    buildNotes: [{ at: "2026-09-21T00:00:00.000Z", by: "agent", text: "started" }],
     prompts: [], promptUnresolved: 0,
     hasDeepAnalysis: false,
     syncedAt: null, deletedAt: null, createdAt: "2026-09-21T00:00:00.000Z", updatedAt: "2026-09-21T00:00:00.000Z",
@@ -83,9 +70,9 @@ describe("mcp tools", () => {
     expect(res).not.toBeNull();
     expect(res).toMatchObject({ serial: "TOL-0031", title: "GSAP", type: "tool", usage: "integrate" });
     // Deeper fields Task 3 adds beyond the search brief.
-    expect(res).toHaveProperty("buildNotes", [{ at: "2026-09-21T00:00:00.000Z", by: "agent", text: "started" }]);
     expect(res).toHaveProperty("openQuestions", ["需要付费吗"]);
-    expect(res).toHaveProperty("progress", "todo");
+    expect(res).not.toHaveProperty("progress");
+    expect(res).not.toHaveProperty("buildNotes");
   });
 
   it("returns verbatim prompts from the detail (Task 6)", async () => {
@@ -116,16 +103,6 @@ describe("mcp tools", () => {
     expect(JSON.parse(JSON.stringify(res))).toEqual(res);
   });
 
-  it("listToBuild delegates to listTodoCapabilities and caps at limit", async () => {
-    const query = vi.fn()
-      .mockResolvedValueOnce({ rows: [detailRow(), detailRow({ id: "cap_2", serial: 32 })] })
-      .mockResolvedValueOnce({ rows: [{ total: "2" }] });
-    const res = await listToBuild({ pool: { query } as never }, { limit: 1 });
-    expect(res.total).toBe(2);
-    expect(res.items.length).toBe(1);
-    expect(res.items[0]).toMatchObject({ serial: "TOL-0031" });
-  });
-
   it("listRecent delegates to listLibrary", async () => {
     const pool = fakePool([]);
     const res = await listRecent({ pool: pool as never });
@@ -138,74 +115,11 @@ describe("mcp tools", () => {
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [{ n: "0" }] })
         .mockResolvedValueOnce({ rows: [{ n: "0" }] })
-        .mockResolvedValueOnce({ rows: [{ n: "0" }] })
     };
     const res = await getStats({ pool: pool as never });
     expect(res).toEqual({
       byType: { skill: 0, experience: 0, plugin: 0, prompt: 0, tool: 0, model: 0, other: 0 },
-      total: 0, tagCount: 0, pending: 0, toBuild: 0
+      total: 0, tagCount: 0, pending: 0
     });
-  });
-});
-
-describe("mcp write tools", () => {
-  const resolvedCard = { id: "cap_1", captureId: "cpt_1", updatedAt: "2026-09-21T00:00:00.000Z" };
-  const deps = { pool: fakePool([{ id: "cap_1", capture_id: "cpt_1", updated_at: new Date(resolvedCard.updatedAt) }]) as never };
-
-  beforeEach(() => {
-    setProgressMock.mockReset();
-    appendBuildNoteMock.mockReset();
-  });
-
-  it("refuses to move progress back to todo or planned", async () => {
-    await expect(setBuildProgress(deps, { serial: "SKL-0031", progress: "todo" }))
-      .resolves.toMatchObject({ ok: false });
-    await expect(setBuildProgress(deps, { serial: "SKL-0031", progress: "planned" }))
-      .resolves.toMatchObject({ ok: false });
-    expect(setProgressMock).not.toHaveBeenCalled();
-  });
-
-  it("writes the progress and appends the note in the same call, using setProgress's new updatedAt for the note lock", async () => {
-    const newUpdatedAt = "2026-09-21T00:00:01.000Z";
-    setProgressMock.mockResolvedValueOnce({ ok: true, updatedAt: newUpdatedAt });
-    appendBuildNoteMock.mockResolvedValueOnce({ ok: true, updatedAt: newUpdatedAt });
-
-    const res = await setBuildProgress(deps, { serial: "SKL-0031", progress: "done", note: "装上就能用", by: "claude" });
-
-    expect(res).toMatchObject({ ok: true, progress: "done", noteCount: 1 });
-    expect(setProgressMock).toHaveBeenCalledWith(
-      deps.pool,
-      { id: "cap_1", expectedUpdatedAt: resolvedCard.updatedAt, progress: "done", link: null }
-    );
-    expect(appendBuildNoteMock).toHaveBeenCalledWith(
-      deps.pool,
-      expect.objectContaining({ id: "cap_1", expectedUpdatedAt: newUpdatedAt, note: expect.objectContaining({ by: "claude", text: "装上就能用" }) })
-    );
-  });
-
-  it("reports a conflict instead of overwriting", async () => {
-    setProgressMock.mockResolvedValueOnce({ ok: false, reason: "CONFLICT", message: "已在别处处理" });
-
-    await expect(setBuildProgress(deps, { serial: "SKL-0031", progress: "done" }))
-      .resolves.toMatchObject({ ok: false, error: expect.stringContaining("别处") });
-  });
-
-  it("reports not-found for an unknown serial", async () => {
-    const missingDeps = { pool: fakePool([]) as never };
-    await expect(appendNote(missingDeps, { serial: "SKL-9999", note: "x" })).resolves.toMatchObject({ ok: false });
-    expect(appendBuildNoteMock).not.toHaveBeenCalled();
-  });
-
-  it("appendNote resolves the serial, normalizes the note and appends it without touching progress", async () => {
-    appendBuildNoteMock.mockResolvedValueOnce({ ok: true, updatedAt: "2026-09-21T00:00:02.000Z" });
-
-    const res = await appendNote(deps, { serial: "SKL-0031", note: "还需要测一下移动端", by: "claude" });
-
-    expect(res).toMatchObject({ ok: true, noteCount: 1 });
-    expect(setProgressMock).not.toHaveBeenCalled();
-    expect(appendBuildNoteMock).toHaveBeenCalledWith(
-      deps.pool,
-      expect.objectContaining({ id: "cap_1", expectedUpdatedAt: resolvedCard.updatedAt, note: expect.objectContaining({ by: "claude", text: "还需要测一下移动端" }) })
-    );
   });
 });

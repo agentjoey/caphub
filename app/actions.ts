@@ -2,10 +2,9 @@
 import { revalidatePath } from "next/cache";
 import type { CapabilityType } from "../lib/analysis/card";
 import {
-  decide, editSuggestion, ignoreOverlap, requestDeepAnalysis, requestRerun, requestReview, setProgress, setStatus, softDelete,
+  decide, editSuggestion, ignoreOverlap, requestDeepAnalysis, requestRerun, requestReview, setStatus, softDelete,
   supersedeOverlapTarget, type ActionResult, type CapabilityStatus
 } from "../lib/library/actions";
-import type { Progress } from "../lib/library/labels";
 import { getLocale } from "../lib/i18n/locale";
 import { getRuntime } from "../lib/runtime";
 import { wakeWorker } from "../lib/worker/wake";
@@ -26,10 +25,6 @@ export async function editSuggestionAction(id: string, expectedUpdatedAt: string
 export async function softDeleteAction(id: string, expectedUpdatedAt: string): Promise<ActionResult> {
   const locale = await getLocale();
   const r = await softDelete(getRuntime().pool, { id, expectedUpdatedAt }, locale); refresh(); return r;
-}
-export async function setProgressAction(id: string, expectedUpdatedAt: string, progress: Progress, link: string | null): Promise<ActionResult> {
-  const locale = await getLocale();
-  const r = await setProgress(getRuntime().pool, { id, expectedUpdatedAt, progress, link }, locale); refresh(); return r;
 }
 export async function rerunAction(captureId: string): Promise<ActionResult> {
   const locale = await getLocale();

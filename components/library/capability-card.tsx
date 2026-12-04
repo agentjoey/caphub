@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CapabilityRow } from "../../lib/library/queries";
-import { progressLabel, typeLabel, usageLabel } from "../../lib/library/labels";
+import { typeLabel, usageLabel } from "../../lib/library/labels";
 import { displaySerial } from "../../lib/library/serial";
 import { getDict, type Locale } from "../../lib/i18n";
 import { ScoreBadge } from "../capability/score-badge";
@@ -34,13 +34,7 @@ export function CapabilityCard({ row, locale, relativeTime }: { row: CapabilityR
         </SharedTitle>
         {row.summary.trim() !== "" && <p className="cap-card__summary">{row.summary}</p>}
         <div className="cap-card__badges">
-          {row.usage === "reference" ? (
-            <span className={`badge badge--progress${row.progress === "done" ? " badge--progress-done" : ""}`}>
-              {progressLabel(row.progress, locale)}
-            </span>
-          ) : (
-            <span className="badge badge--usage">{usageLabel(row.usage, locale)}</span>
-          )}
+          <span className="badge badge--usage">{usageLabel(row.usage, locale)}</span>
           {row.status === "deprecated" && <span className="badge badge--status-deprecated">{dict.statusBadge.deprecated}</span>}
           {row.status === "superseded" && <span className="badge badge--status-superseded">{dict.statusBadge.supersededGeneric}</span>}
           {row.hasDeepAnalysis && <span className="badge badge--deep" title={dict.deepAnalysis.badgeAria}>{dict.deepAnalysis.badge}</span>}

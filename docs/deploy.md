@@ -61,7 +61,7 @@ The worker no longer polls the database while idle. Polling every 2 s kept the N
 - **Busy:** the worker checks every 2 s.
 - **Going to sleep:** after ~30 s with nothing to do, and once nothing is queued or running in `analysis_runs`, it logs `{"worker":"sleeping"}` and stops querying.
 - **Waking:**
-  - The `web` service POSTs to `worker:8787/wake` over Railway's private network after every server action, every `/api/captures` POST and every MCP write.
+  - The `web` service POSTs to `worker:8787/wake` over Railway's private network after every server action and every `/api/captures` POST.
   - The Telegram loop wakes it in-process after handling updates.
   - It also wakes on its own after `WORKER_IDLE_POLL_MS`.
 - **While asleep:**

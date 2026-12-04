@@ -20,11 +20,10 @@ export const dictZh = {
   },
   labels: {
     type: { skill: "技能", experience: "经验", plugin: "插件", prompt: "提示词", tool: "工具", model: "模型", other: "其他" },
-    usage: { integrate: "直接整合", reference: "参考自研" },
+    usage: { integrate: "直接整合", reference: "参考" },
     verdict: { keep: "保留", discard: "丢弃", pending: "待决" },
     verdictBy: { auto: "自动", human: "人工" },
     runState: { queued: "排队中", running: "分析中", done: "已建卡", failed: "失败" },
-    progress: { todo: "未处理", planned: "已排期", building: "自研中", done: "已完成", dropped: "放弃" },
     status: { active: "有效", deprecated: "失效", superseded: "被替代" },
     errors: {
       OBJECT_UNAVAILABLE: "原图已过期，无法重跑",
@@ -111,7 +110,6 @@ export const dictZh = {
     filters: "筛选",
     filtersCount: "筛选 · {count}",
     filterGroupStatus: "状态",
-    filterGroupProgress: "自研进度",
     filterGroupScenario: "场景",
     removeFilter: "移除筛选：{label}",
     clearAll: "清除全部",
@@ -122,7 +120,6 @@ export const dictZh = {
     title: "能力库",
     subtitle: "共 {count} 个能力",
     pendingStat: "待 Review",
-    toBuildStat: "待自研",
     searchPlaceholder: "搜索能力…",
     searchAria: "搜索能力",
     searchButton: "搜索",
@@ -231,20 +228,6 @@ export const dictZh = {
     ignore: "忽略",
     genericError: "操作失败，请重试"
   },
-  progressControl: {
-    title: "自研进度",
-    stateLegend: "进度",
-    linkLabel: "关联链接",
-    linkPlaceholder: "https://…",
-    linkHint: "自研仓库、issue 或笔记地址，可留空",
-    save: "保存进度",
-    saving: "保存中…",
-    startBuilding: "开始自研",
-    genericError: "操作失败，请重试"
-  },
-  buildNotes: {
-    title: "自研笔记"
-  },
   detailActions: {
     keep: "保留",
     discard: "丢弃",
@@ -331,10 +314,6 @@ export const dictZh = {
     objectExpired: "原图已过期，无法重跑",
     alreadyQueued: "已在排队或分析中",
     reviewInProgress: "复核已在进行中",
-    progressInvalid: "进度状态不合法",
-    progressLinkInvalid: "链接需以 http:// 或 https:// 开头",
-    progressNotReference: "只有参考自研的卡片可以记录进度",
-    progressNotKept: "只有已保留的卡片可以记录进度",
     statusNoteInvalid: "备注过长",
     statusSupersededByRequired: "标记被替代需要填写对方卡片编号",
     statusSupersededByNotAllowed: "只有标记被替代时才能填写对方卡片编号",

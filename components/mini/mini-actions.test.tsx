@@ -7,20 +7,17 @@ import type { TelegramWebApp } from "./telegram-webapp";
 
 const decideAction = vi.fn<(...args: unknown[]) => Promise<ActionResult>>();
 const editSuggestionAction = vi.fn<(...args: unknown[]) => Promise<ActionResult>>();
-const setProgressAction = vi.fn<(...args: unknown[]) => Promise<ActionResult>>();
 const rerunAction = vi.fn<(...args: unknown[]) => Promise<ActionResult>>();
 const softDeleteAction = vi.fn<(...args: unknown[]) => Promise<ActionResult>>();
 
 vi.mock("../../app/actions", () => ({
   decideAction: (...args: unknown[]) => decideAction(...(args as [])),
   editSuggestionAction: (...args: unknown[]) => editSuggestionAction(...(args as [])),
-  setProgressAction: (...args: unknown[]) => setProgressAction(...(args as [])),
   rerunAction: (...args: unknown[]) => rerunAction(...(args as [])),
   softDeleteAction: (...args: unknown[]) => softDeleteAction(...(args as []))
 }));
 // One stable router instance, like the real `useRouter()` (a context value, not a fresh object
-// per render) — a mock that returned a new object each render would invalidate every
-// useCallback that depends on it and hide the very rebinding this file asserts against.
+// per render).
 const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
@@ -70,7 +67,6 @@ describe("MiniActions", () => {
   beforeEach(() => {
     decideAction.mockReset();
     editSuggestionAction.mockReset();
-    setProgressAction.mockReset();
     rerunAction.mockReset();
     softDeleteAction.mockReset();
     haptic.mockReset();
@@ -155,92 +151,31 @@ describe("MiniActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "保留" }));
     await waitFor(() => expect(screen.getByText("已被修改，请刷新")).toBeTruthy());
 
-    // saveEdit carries the same (now stale) optimistic-lock token as its five sibling writes and
+    // saveEdit carries the same (now stale) optimistic-lock token as its sibling writes and
     // must refuse for the same reason — it used to be the one write missing that guard.
     fireEvent.click(screen.getByRole("button", { name: /保存/ }));
     await waitFor(() => expect(decideAction).toHaveBeenCalledOnce());
     expect(editSuggestionAction).not.toHaveBeenCalled();
   });
 
-  it("keeps MainButton bound across a re-render instead of unbinding and re-showing it", () => {
+  it("binds no Telegram MainButton and shows no self-build controls, even on a kept reference card", () => {
     const wa = fakeWebApp();
-    const props = {
-      id: "cab_1",
-      captureId: "cap_1",
-      updatedAt: "t",
-      verdict: "keep" as const,
-      type: "skill" as const,
-      usage: "reference" as const,
-      tags: [] as string[],
-      progress: "todo" as const,
-      progressLink: null
-    };
-    const { rerender } = render(<MiniActions {...props} />, { wrapper: withFakeTelegram(wa) });
-    expect(wa.MainButton.show).toHaveBeenCalledTimes(1);
-
-    // What `router.refresh()` does after any sibling write: a re-render with identical props.
-    // An unstable handler identity re-keyed MainButton's effect here, so the native button
-    // visibly unbound and re-showed on every write.
-    rerender(<MiniActions {...props} />);
-    expect(wa.MainButton.offClick).not.toHaveBeenCalled();
-    expect(wa.MainButton.hide).not.toHaveBeenCalled();
-    expect(wa.MainButton.show).toHaveBeenCalledTimes(1);
-  });
-
-  it("never binds MainButton for a pending card — that state is only ever rendered on /mini/review, which always passes enableMainButton={false}", () => {
-    const wa = fakeWebApp();
-    render(
+    const { container } = render(
       <MiniActions
         id="cab_1"
         captureId="cap_1"
         updatedAt="t"
-        verdict="pending"
+        verdict="keep"
         type="skill"
-        usage="integrate"
+        usage="reference"
         tags={[]}
+        allowDelete
       />,
       { wrapper: withFakeTelegram(wa) }
     );
     expect(wa.MainButton.setText).not.toHaveBeenCalled();
     expect(wa.MainButton.show).not.toHaveBeenCalled();
-  });
-
-  it("binds MainButton to the primary action for the card's current state", () => {
-    // 已保留、参考自研、未开始自研：MainButton 绑定「开始自研」
-    const wa2 = fakeWebApp();
-    const { unmount: unmount2 } = render(
-      <MiniActions
-        id="cab_2"
-        captureId="cap_2"
-        updatedAt="t"
-        verdict="keep"
-        type="skill"
-        usage="reference"
-        tags={[]}
-        progress="todo"
-        progressLink={null}
-      />,
-      { wrapper: withFakeTelegram(wa2) }
-    );
-    expect(wa2.MainButton.setText).toHaveBeenCalledWith("开始自研");
-    unmount2();
-
-    // 已在自研中：不再绑定同一个「开始自研」主按钮
-    const wa3 = fakeWebApp();
-    render(
-      <MiniActions
-        id="cab_3"
-        captureId="cap_3"
-        updatedAt="t"
-        verdict="keep"
-        type="skill"
-        usage="reference"
-        tags={[]}
-        progress="building"
-        progressLink={null}
-      />,
-      { wrapper: withFakeTelegram(wa3) }
-    );
-    expect(wa3.MainButton.setText).not.toHaveBeenCalledWith("开始自研");
+    expect(container.querySelector(".progress-control")).toBeNull();
+    expect(container.textContent).not.toMatch(/自研/);
   });
 });

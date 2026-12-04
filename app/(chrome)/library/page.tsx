@@ -5,7 +5,7 @@ import { CapabilityCard } from "../../../components/library/capability-card";
 import { relativeTime } from "../../../lib/library/format";
 import { typeLabel } from "../../../lib/library/labels";
 import { embedSearchQuery } from "../../../lib/library/query-embedding";
-import { libraryStats, listLibrary, scenarioStats, TO_BUILD_PROGRESS, PAGE_SIZE } from "../../../lib/library/queries";
+import { libraryStats, listLibrary, scenarioStats, PAGE_SIZE } from "../../../lib/library/queries";
 import { matchScenarios } from "../../../lib/library/scenario-match";
 import { parseSerialQuery } from "../../../lib/library/serial";
 import { libraryHref, parseLibraryParams } from "../../../lib/library/search-params";
@@ -45,7 +45,7 @@ export default async function Page({
     queryEmbeddingPromise
   ]);
   const { items, total } = await listLibrary(pool, filter, { queryEmbedding, matchedScenarioSlugs });
-  const hasFilters = Boolean(filter.q || filter.types?.length || filter.tags?.length || filter.scenarios?.length || filter.usage || filter.progress?.length || filter.discarded || filter.includeRetired || filter.deepAnalyzed);
+  const hasFilters = Boolean(filter.q || filter.types?.length || filter.tags?.length || filter.scenarios?.length || filter.usage || filter.discarded || filter.includeRetired || filter.deepAnalyzed);
   const hasPrev = filter.page > 1;
   const hasNext = filter.page * PAGE_SIZE < total;
 
@@ -56,16 +56,11 @@ export default async function Page({
   // Scenarios the search text itself names, offered as one-click narrowing above the results.
   const relatedScenarios = scenarios.filter((s) => matchedScenarioSlugs.includes(s.slug) && !(filter.scenarios?.includes(s.slug) ?? false));
 
-  const toBuildActive = filter.usage === "reference" &&
-    TO_BUILD_PROGRESS.every((p) => filter.progress?.includes(p)) &&
-    filter.progress?.length === TO_BUILD_PROGRESS.length;
-
   const hiddenFields: Array<{ name: string; value: string }> = [
     ...(filter.types ?? []).map((value) => ({ name: "type", value })),
     ...(filter.tags ?? []).map((value) => ({ name: "tag", value })),
     ...(filter.scenarios ?? []).map((value) => ({ name: "scenario", value })),
     ...(filter.usage ? [{ name: "usage", value: filter.usage }] : []),
-    ...(filter.progress ?? []).map((value) => ({ name: "progress", value })),
     ...(filter.discarded ? [{ name: "discarded", value: "1" }] : []),
     ...(filter.includeRetired ? [{ name: "includeRetired", value: "1" }] : []),
     ...(filter.deepAnalyzed ? [{ name: "deep", value: "1" }] : [])
@@ -84,15 +79,6 @@ export default async function Page({
               {dict.library.pendingStat}<span className="queue-link__count">{stats.pending}</span>
             </Link>
           )}
-          <Link
-            className="queue-link"
-            aria-current={toBuildActive ? "true" : undefined}
-            href={libraryHref(filter, toBuildActive
-              ? { usage: undefined, progress: undefined }
-              : { usage: "reference", progress: [...TO_BUILD_PROGRESS] })}
-          >
-            {dict.library.toBuildStat}<span className="queue-link__count">{stats.toBuild}</span>
-          </Link>
         </div>
       </div>
       <form className="search-form" action="/library" method="get">

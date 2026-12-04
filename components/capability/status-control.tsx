@@ -12,7 +12,7 @@ type State = "idle" | "busy" | "stale";
 /**
  * Lifecycle status control for a capability's detail page: set/clear "deprecated", or mark it
  * superseded by another card (picked by serial code, validated server-side). Mirrors
- * ProgressControl/DetailActions' lock handling — a CONFLICT freezes the control until the page
+ * DetailActions' lock handling — a CONFLICT freezes the control until the page
  * is reloaded rather than risking a clobber.
  */
 export function StatusControl({

@@ -2,7 +2,7 @@
  * A card's tag chips.
  *
  * `max` caps how many are shown and folds the rest into a `+N` remainder (M3.8 design decision
- * 4 — a library list row shows 3, so the tags never crowd the score and progress badges);
+ * 4 — a library list row shows 3, so the tags never crowd the score and usage badges);
  * `quiet` de-emphasises the whole strip for the same reason.
  */
 export function TagList({ tags, max, quiet }: { tags: string[]; max?: number; quiet?: boolean }) {

@@ -300,13 +300,13 @@ describe("runEnrichment", () => {
     expect(updates[0].text).toMatch(/tags = CASE WHEN suggestion_by = 'human' THEN tags ELSE \$4 END/);
   });
 
-  it("never writes verdict, verdict_by, status, progress, deep_analysis or notified_at, and fails explicitly when an optimistic suggestion guard matches no row", async () => {
+  it("never writes verdict, verdict_by, status, deep_analysis or notified_at, and fails explicitly when an optimistic suggestion guard matches no row", async () => {
     const { d, updates } = deps({ writeBackRowCount: 0 });
     await expect(runEnrichment(d, lease, new AbortController().signal)).rejects.toMatchObject({ code: "SUGGESTION_CHANGED" });
     // Assert against the statement text itself, not just the param count -- a param-count-only
     // check can't catch a literal `notified_at = NULL` (or similar) being added to the SET list
     // without adding a corresponding placeholder.
-    for (const forbidden of ["verdict", "verdict_by", "status", "progress", "deep_analysis", "notified_at", "prompts", "prompt_unresolved"]) {
+    for (const forbidden of ["verdict", "verdict_by", "status", "deep_analysis", "notified_at", "prompts", "prompt_unresolved"]) {
       expect(updates[0].text).not.toMatch(new RegExp(`\\b${forbidden}\\b`));
     }
     expect(updates[0].values).toHaveLength(14);

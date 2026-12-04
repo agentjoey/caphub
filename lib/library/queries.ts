@@ -2,11 +2,9 @@ import { z } from "zod";
 import type { Pool } from "pg";
 import type { CapabilityType, DeepAnalysis, Overlap, Playbook, ReviewNote, SourceFacts } from "../analysis/card";
 import { videoExtractionSchema, VIDEO_CLIP_SEC } from "../analysis/card";
-import { type Progress } from "./labels";
 import { toVectorLiteral } from "../analysis/embedding";
 import { formatSerial, parseSerialQuery } from "./serial";
 import { parseYouTubeUrl } from "../analysis/material/youtube";
-import type { BuildNote } from "./build-notes";
 
 export const PAGE_SIZE = 20;
 /** Minimum cosine similarity for an embedding-only match to count as a search candidate. */
@@ -19,7 +17,6 @@ const CARD_COLUMNS = `
   cb.verdict, cb.verdict_by AS "verdictBy", cb.usage, cb.playbook, cb.tags, cb.source_url AS "sourceUrl",
   cb.serial, cb.scenarios,
   cb.score, cb.score_reason AS "scoreReason", cb.source_facts AS "sourceFacts",
-  cb.progress, cb.progress_link AS "progressLink", cb.progress_at AS "progressAt",
   cb.review_note AS "reviewNote", cb.review_requested_at AS "reviewRequestedAt", cb.review_error AS "reviewError",
   cb.status, cb.superseded_by AS "supersededBy", cb.status_at AS "statusAt", cb.status_note AS "statusNote", cb.overlap,
   jsonb_array_length(cb.prompts) AS "promptCount", cb.prompt_unresolved AS "promptUnresolved",
@@ -42,7 +39,6 @@ export interface CapabilityRow {
   serial: number | null; scenarios: string[];
   /** AI value score 1–5, or null for a card scored before M3.5's backfill — the UI must render nothing rather than a 0. */
   score: number | null; scoreReason: string | null; sourceFacts: SourceFacts;
-  progress: Progress; progressLink: string | null; progressAt: string | null;
   reviewNote: ReviewNote | null; reviewRequestedAt: string | null; reviewError: string | null;
   /** Human-managed lifecycle status (M3.6 Task 2); `supersededBy` is the other card's id, only set when status='superseded'. */
   status: CapabilityStatus; supersededBy: string | null; statusAt: string | null; statusNote: string | null;
@@ -72,19 +68,18 @@ function toIso<T extends object>(row: T): T {
 }
 
 /**
- * `extra` bolts additional columns (and the join they come from) onto the shared card select for
- * one caller — see {@link listTodoCapabilities}, which also needs each row's latest analysis run.
+ * `extraColumns` bolts additional columns onto the shared card select for one caller — see
+ * {@link listLibrary}'s text search, which also returns each row's `matchedBy`.
  */
-async function paged<T extends CapabilityRow>(
+async function paged(
   pool: Q, where: string, values: unknown[], page: number,
-  orderBy = "cb.created_at DESC", extra?: { columns: string; join: string }
+  orderBy = "cb.created_at DESC", extraColumns?: string
 ) {
   const p = Math.max(1, Math.floor(page) || 1);
   const n = values.length;
-  const items = (await pool.query<T>(
-    `SELECT ${CARD_COLUMNS}${extra ? `, ${extra.columns}` : ""}
+  const items = (await pool.query<CapabilityRow>(
+    `SELECT ${CARD_COLUMNS}${extraColumns ? `, ${extraColumns}` : ""}
      FROM caphub_v2.capabilities cb JOIN caphub_v2.captures c ON c.id = cb.capture_id
-     ${extra?.join ?? ""}
      WHERE ${where} ORDER BY ${orderBy} LIMIT $${n + 1} OFFSET $${n + 2}`,
     [...values, PAGE_SIZE, (p - 1) * PAGE_SIZE])).rows.map(toIso);
   const total = Number((await pool.query<{ total: string }>(
@@ -96,58 +91,9 @@ export function listPending(pool: Q, opts: { page: number }) {
   return paged(pool, "cb.verdict = 'pending' AND cb.deleted_at IS NULL", [], opts.page);
 }
 
-/**
- * Self-build progress states counted as 待自研 — kept, reference-only cards
- * not yet started. `building` is deliberately excluded (owner ruling, 2026-09-20, reversing an
- * earlier controller ruling): once self-build has begun, the card is "自研中", not "待自研", so it
- * no longer belongs in the library's 待自研 tile. Those cards remain reachable through
- * the library's own progress filter.
- */
-export const TODO_PROGRESS: Progress[] = ["todo", "planned"];
-
-/**
- * Reference-card progress states that are still "in the self-build pipeline" at all — wider than
- * {@link TODO_PROGRESS}, since this includes `building`. Used by notify.ts's `isSelfBuildCard` to
- * decide whether a failed analysis rerun should still render as a self-build card (progress line
- * + progress buttons) rather than the bare 分析失败 card — a card already `building` deserves that
- * treatment just as much as one still `todo`/`planned`, even though it no longer belongs in
- * the library's 待自研 tile (see {@link TODO_PROGRESS}).
- */
-export const SELF_BUILD_PROGRESS: Progress[] = ["todo", "planned", "building"];
-
-/**
- * A 待自研 row: a card plus the state of its capture's latest analysis run. That run may have
- * failed (a failed *rerun* of an already-decided card leaves the card's own columns holding the
- * previous, successful run's data), which the self-build card notes — see telegram/format.ts.
- */
-export interface TodoCapabilityRow extends CapabilityRow {
-  lastRunState: string | null;
-  lastRunErrorCode: string | null;
-}
-
-/** Kept `usage='reference'` cards still awaiting/undergoing self-build — backs the library's 待自研 filter and the MCP `list_to_build` tool. */
-export function listTodoCapabilities(pool: Q, opts: { page: number }) {
-  return paged<TodoCapabilityRow>(
-    pool,
-    "cb.verdict = 'keep' AND cb.deleted_at IS NULL AND cb.status = 'active' AND cb.usage = 'reference' AND cb.progress = ANY($1)",
-    [TODO_PROGRESS],
-    opts.page,
-    undefined,
-    {
-      columns: `lr.state AS "lastRunState", lr.error_code AS "lastRunErrorCode"`,
-      // kind = 'analysis': a failed *deep* run must not put a 上次分析失败 note on a self-build card
-      // (see notify.ts's CANDIDATE_FROM, and getCapabilityDetail's own deep-scoped lateral).
-      join: `LEFT JOIN LATERAL (
-       SELECT state, error_code FROM caphub_v2.analysis_runs
-       WHERE capture_id = cb.capture_id AND kind = 'analysis' ORDER BY created_at DESC LIMIT 1
-     ) lr ON true`
-    }
-  );
-}
-
 export interface LibraryFilter {
   q?: string; types?: CapabilityType[]; tags?: string[]; scenarios?: string[];
-  usage?: "integrate" | "reference"; progress?: Progress[]; discarded?: boolean;
+  usage?: "integrate" | "reference"; discarded?: boolean;
   /** When set, only cards that already carry a stored deep analysis are listed. */
   deepAnalyzed?: boolean;
   /** When falsy (the default), only `status = 'active'` cards are listed — deprecated/superseded ones are hidden. */
@@ -173,10 +119,6 @@ export function listLibrary(pool: Q, f: LibraryFilter, search: LibrarySearchCont
   if (f.tags?.length) add((i) => `cb.tags @> $${i}`, f.tags);
   if (f.usage) add((i) => `cb.usage = $${i}`, f.usage);
   if (f.scenarios?.length) add((i) => `cb.scenarios && $${i}::text[]`, f.scenarios);
-  // progress is only meaningful for usage='reference' cards (usage='integrate' cards default
-  // to 'todo' with no self-build meaning), so pin usage here rather than relying on the caller
-  // (UI stat tile, future Telegram, etc.) to also pass usage='reference'.
-  if (f.progress?.length) add((i) => `cb.usage = 'reference' AND cb.progress = ANY($${i})`, f.progress);
   if (f.deepAnalyzed) clauses.push("cb.deep_analysis IS NOT NULL");
 
   const q = f.q?.trim();
@@ -194,7 +136,7 @@ export function listLibrary(pool: Q, f: LibraryFilter, search: LibrarySearchCont
     const ftsMatch = `cb.search @@ websearch_to_tsquery('simple', $${qIdx})`;
     const scenarioMatch = `cb.scenarios && $${scenIdx}::text[]`;
     const titleMatch = `cb.title ILIKE $${ilikeIdx}`;
-    const bodyTerms = `cb.summary ILIKE $${ilikeIdx} OR cb.summary_points::text ILIKE $${ilikeIdx} OR cb.build_notes::text ILIKE $${ilikeIdx} OR EXISTS (SELECT 1 FROM unnest(cb.tags) tg WHERE tg ILIKE $${ilikeIdx})`;
+    const bodyTerms = `cb.summary ILIKE $${ilikeIdx} OR cb.summary_points::text ILIKE $${ilikeIdx} OR EXISTS (SELECT 1 FROM unnest(cb.tags) tg WHERE tg ILIKE $${ilikeIdx})`;
     const bodyMatch = `(${bodyTerms})`;
     const ilikeMatch = `(${titleMatch} OR ${bodyTerms})`;
     const semanticCandidate = `(cb.embedding IS NOT NULL AND $${vecIdx}::vector IS NOT NULL AND ${semanticSim} >= $${minIdx})`;
@@ -215,7 +157,7 @@ export function listLibrary(pool: Q, f: LibraryFilter, search: LibrarySearchCont
       `CASE WHEN ${semanticCandidate} THEN 'semantic' END, ` +
       `CASE WHEN ${scenarioMatch} THEN 'scenario' END], NULL) AS "matchedBy"`;
 
-    return paged(pool, clauses.join(" AND "), values, f.page, `${score} DESC, cb.updated_at DESC, cb.id`, { columns: matchedBy, join: "" });
+    return paged(pool, clauses.join(" AND "), values, f.page, `${score} DESC, cb.updated_at DESC, cb.id`, matchedBy);
   }
 
   if (serial !== null) add((i) => `cb.serial = $${i}`, serial);
@@ -223,19 +165,10 @@ export function listLibrary(pool: Q, f: LibraryFilter, search: LibrarySearchCont
   return paged(pool, clauses.join(" AND "), values, f.page);
 }
 
-export interface LibraryStats { byType: Record<CapabilityType, number>; total: number; tagCount: number; pending: number; toBuild: number }
+export interface LibraryStats { byType: Record<CapabilityType, number>; total: number; tagCount: number; pending: number }
 
 /**
- * The `progress` values counted by the library stats bar's "待自研" tile — kept, reference-only
- * cards not yet started. Deliberately the *same* set as {@link TODO_PROGRESS} (a card that has
- * entered self-build is "自研中", not "待自研," even though it isn't `done` yet): the tile's count,
- * its filter link and the MCP `list_to_build` tool must all describe exactly the same cards,
- * not two subtly different ones.
- */
-export const TO_BUILD_PROGRESS: Progress[] = TODO_PROGRESS;
-
-/**
- * Per-type counts, tag count and 待自研 count all count `status = 'active'` cards only —
+ * Per-type counts, and tag count both count `status = 'active'` cards only —
  * deprecated/superseded cards stay in the library (unless explicitly deleted) but no longer
  * count toward these headline numbers. `pending` is unaffected: a card awaiting its first
  * verdict has no meaningful status yet.
@@ -248,11 +181,7 @@ export async function libraryStats(pool: Q): Promise<LibraryStats> {
   const tagCount = Number((await pool.query<{ n: string }>(
     "SELECT count(DISTINCT t)::text AS n FROM caphub_v2.capabilities, unnest(tags) AS t WHERE verdict = 'keep' AND deleted_at IS NULL AND status = 'active'")).rows[0]?.n ?? 0);
   const pending = await countPending(pool);
-  const toBuild = Number((await pool.query<{ n: string }>(
-    `SELECT count(*)::text AS n FROM caphub_v2.capabilities
-     WHERE verdict = 'keep' AND deleted_at IS NULL AND status = 'active' AND usage = 'reference' AND progress = ANY($1)`,
-    [TO_BUILD_PROGRESS])).rows[0]?.n ?? 0);
-  return { byType, total: Object.values(byType).reduce((a, b) => a + b, 0), tagCount, pending, toBuild };
+  return { byType, total: Object.values(byType).reduce((a, b) => a + b, 0), tagCount, pending };
 }
 
 /** Cards awaiting a verdict — the shell's Review nav count. One cheap query, run on every page. */
@@ -313,8 +242,6 @@ export interface CapabilityDetail extends CapabilityRow {
   openQuestions: string[];
   /** When the M3.7 enrich pass last rewrote this card, or null if it never has. */
   enrichedAt: string | null;
-  /** Append-only agent self-build progress notes (M4), oldest first; `[]` for a card never written to since migration 013. */
-  buildNotes: BuildNote[];
   /** YouTube video details extracted from analysis steps; null for non-YouTube captures or when extraction failed. */
   video: VideoDetail | null;
 }
@@ -398,13 +325,13 @@ const storedKeyMomentsSchema = z.array(z.union([
 ]));
 
 export async function getCapabilityDetail(pool: Q, id: string): Promise<CapabilityDetail | null> {
-  const row = (await pool.query<CapabilityRow & { runPipeline: string; runState: string; runId: string; retentionEligibleAt: string | null; retentionPurgedAt: string | null; supersededByType: CapabilityType | null; supersededBySerialNum: number | null; deepAnalysis: DeepAnalysis | null; deepAnalysisOf: string | null; deepRunState: string | null; deepRunErrorCode: string | null; openQuestions: string[]; enrichedAt: string | null; buildNotes: BuildNote[] | null; prompts: Array<{ text: string }> }>(
+  const row = (await pool.query<CapabilityRow & { runPipeline: string; runState: string; runId: string; retentionEligibleAt: string | null; retentionPurgedAt: string | null; supersededByType: CapabilityType | null; supersededBySerialNum: number | null; deepAnalysis: DeepAnalysis | null; deepAnalysisOf: string | null; deepRunState: string | null; deepRunErrorCode: string | null; openQuestions: string[]; enrichedAt: string | null; prompts: Array<{ text: string }> }>(
     `SELECT ${CARD_COLUMNS}, r.pipeline AS "runPipeline", r.state AS "runState", r.id AS "runId",
             ret.eligible_at AS "retentionEligibleAt", ret.purged_at AS "retentionPurgedAt",
             sup.type AS "supersededByType", sup.serial AS "supersededBySerialNum",
             cb.deep_analysis AS "deepAnalysis", cb.deep_analysis_of AS "deepAnalysisOf",
             dr.state AS "deepRunState", dr.error_code AS "deepRunErrorCode",
-            cb.open_questions AS "openQuestions", cb.enriched_at AS "enrichedAt", cb.prompts AS "prompts", cb.build_notes AS "buildNotes"
+            cb.open_questions AS "openQuestions", cb.enriched_at AS "enrichedAt", cb.prompts AS "prompts"
      FROM caphub_v2.capabilities cb JOIN caphub_v2.captures c ON c.id = cb.capture_id
      JOIN caphub_v2.analysis_runs r ON r.id = cb.run_id
      LEFT JOIN caphub_v2.retention ret ON ret.object_key = c.object_key
@@ -426,7 +353,6 @@ export async function getCapabilityDetail(pool: Q, id: string): Promise<Capabili
   const rest = toIso(rowRest);
   return {
     ...rest,
-    buildNotes: rest.buildNotes ?? [],
     supersededBySerial,
     steps: steps.map(({ output: _o, ...s }) => { void _o; return s; }),
     sources: (search?.sources ?? []).map((s) => ({ title: s.title, url: s.url })),

@@ -3,13 +3,11 @@ import { notFound, redirect } from "next/navigation";
 import { NO_OVERLAP } from "../../../../lib/analysis/card";
 import { loadScenarios } from "../../../../lib/analysis/scenarios";
 import { AnalysisDetails } from "../../../../components/capability/analysis-details";
-import { BuildNotes } from "../../../../components/capability/build-notes";
 import { CollapsedCapturePreview } from "../../../../components/capability/capture-preview";
 import { DeepAnalysisSection } from "../../../../components/capability/deep-analysis";
 import { OpenQuestions } from "../../../../components/capability/open-questions";
 import { OverlapNotice } from "../../../../components/capability/overlap-notice";
 import { PlaybookView, playbookHasContent, repoUrl } from "../../../../components/capability/playbook-view";
-import { ProgressControl } from "../../../../components/capability/progress-control";
 import { ScoreBadge } from "../../../../components/capability/score-badge";
 import { SourceFacts } from "../../../../components/capability/source-facts";
 import { SourcePrompts } from "../../../../components/capability/source-prompts";
@@ -187,22 +185,6 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           {overlap.relation !== "none" && (
             <OverlapNotice id={detail.id} updatedAt={detail.updatedAt} overlap={overlap} locale={locale} />
           )}
-          {detail.usage === "reference" && (
-            // No `key` here (nor on DetailActions): these are two siblings of the same children
-            // list, so keying both on detail.updatedAt gave them the SAME key and React rendered
-            // the panels twice after a refresh ("Encountered two children with the same key").
-            // Both panels still need a fresh optimistic-lock token after the *other* one saves
-            // and calls router.refresh() — they get it from this updatedAt prop, which each one
-            // re-seeds its internal token state from when it changes (no remount required).
-            <ProgressControl
-              id={detail.id}
-              updatedAt={detail.updatedAt}
-              progress={detail.progress}
-              progressLink={detail.progressLink}
-              locale={locale}
-            />
-          )}
-          <BuildNotes notes={detail.buildNotes} locale={locale} />
           <section className="panel detail-aside__actions">
             <h2 className="panel-title">{dict.detail.actionsTitle}</h2>
             <DetailActions

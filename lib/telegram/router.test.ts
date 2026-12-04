@@ -371,6 +371,10 @@ describe("encodeDecision / decodeDecision", () => {
     expect(decodeDecision(data)).toEqual({ action: "deep", capabilityId: "cab_a1b2c3d4e5f60718", updatedAt: iso });
   });
 
+  it("rejects the retired self-build button codes (pb/pd/px) still on old Telegram messages", () => {
+    for (const code of ["pb", "pd", "px"]) expect(decodeDecision(`${code}|cab_1|1758326400000`)).toBeNull();
+  });
+
   it("uses single-letter prefixes k|d|r", () => {
     const iso = "2026-01-15T12:30:00.000Z";
     expect(encodeDecision("keep", "cab_1", iso).startsWith("k|")).toBe(true);

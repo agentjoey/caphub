@@ -35,16 +35,13 @@ describe("handleMcpRequest", () => {
     expect(await res.text()).toBe("");
   });
 
-  it("lists all seven tools with input schemas", async () => {
+  it("lists all four tools with input schemas", async () => {
     const body = await (await call({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
     expect(body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      "append_build_note",
       "get_capability",
       "get_stats",
       "list_recent",
-      "list_to_build",
-      "search_capabilities",
-      "set_build_progress"
+      "search_capabilities"
     ]);
     for (const tool of body.result.tools) expect(tool.inputSchema.type).toBe("object");
   });

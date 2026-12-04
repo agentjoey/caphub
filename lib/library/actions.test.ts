@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { decide, editSuggestion, ignoreOverlap, requestDeepAnalysis, requestReview, requestRerun, setProgress, setStatus, softDelete, supersedeOverlapTarget } from "./actions";
+import { decide, editSuggestion, ignoreOverlap, requestDeepAnalysis, requestReview, requestRerun, setStatus, softDelete, supersedeOverlapTarget } from "./actions";
 
 type Handler = (text: string, values: unknown[]) => { rows: unknown[]; rowCount?: number };
 function fakePool(handler: Handler) {
@@ -271,92 +271,6 @@ describe("tx() rollback failure", () => {
     expect(releases).toHaveLength(1);
     expect(releases[0]).toBeInstanceOf(Error);
     expect((releases[0] as Error).message).toBe("rollback failed");
-  });
-});
-
-describe("setProgress", () => {
-  const ok = (t: string) => t.startsWith("UPDATE caphub_v2.capabilities")
-    ? { rows: [{ updated_at: new Date(T) }] }
-    : { rows: [] };
-
-  it("writes progress, link and progress_at under the same optimistic lock, bumping updated_at", async () => {
-    const { pool, calls } = fakePool(ok);
-    const r = await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "building", link: "https://github.com/joey/thing" });
-    expect(r).toEqual({ ok: true, updatedAt: T });
-    const upd = calls.find((c) => c.text.startsWith("UPDATE caphub_v2.capabilities"))!;
-    expect(upd.text).toMatch(/progress = \$3/);
-    expect(upd.text).toMatch(/progress_link = \$4/);
-    expect(upd.text).toMatch(/progress_at = now\(\)/);
-    expect(upd.text).toMatch(/updated_at = now\(\)/);
-    expect(upd.text).toMatch(/date_trunc\('milliseconds', updated_at\) = \$2::timestamptz/);
-    expect(upd.text).toMatch(/usage = 'reference'/);
-    expect(upd.text).toMatch(/verdict = 'keep'/);
-    // SET touches only progress/progress_link/progress_at/updated_at — `verdict` only appears
-    // in the WHERE guard, never assigned.
-    const setClause = upd.text.slice(upd.text.indexOf("SET"), upd.text.indexOf("WHERE"));
-    expect(setClause).not.toMatch(/verdict\s*=/);
-    expect(upd.values).toEqual(["cab_1", T, "building", "https://github.com/joey/thing"]);
-  });
-
-  it("stores an empty or blank link as NULL", async () => {
-    for (const link of ["", "   ", null, undefined]) {
-      const { pool, calls } = fakePool(ok);
-      expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "done", link })).toMatchObject({ ok: true });
-      expect(calls[0].values[3]).toBe(null);
-    }
-  });
-
-  it("rejects a malformed link and a bad progress value without touching the database", async () => {
-    const { pool, calls } = fakePool(ok);
-    expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "todo", link: "javascript:alert(1)" }))
-      .toMatchObject({ ok: false, reason: "INVALID" });
-    expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "todo", link: "not a url" }))
-      .toMatchObject({ ok: false, reason: "INVALID" });
-    expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "shipped" as never }))
-      .toMatchObject({ ok: false, reason: "INVALID" });
-    expect(await setProgress(pool, { id: "", expectedUpdatedAt: T, progress: "todo" })).toMatchObject({ ok: false, reason: "INVALID" });
-    expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: "nope", progress: "todo" })).toMatchObject({ ok: false, reason: "INVALID" });
-    expect(calls.length).toBe(0);
-  });
-
-  it("strips NUL from the link before binding it", async () => {
-    const { pool, calls } = fakePool(ok);
-    await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "planned", link: "https://ex.com/a\u0000b" });
-    expect(String(calls[0].values[3])).not.toMatch(/\u0000/);
-  });
-
-  it("returns CONFLICT when the row moved on, NOT_FOUND when it is gone", async () => {
-    const conflict = fakePool((t) => t.startsWith("SELECT usage") ? { rows: [{ usage: "reference", verdict: "keep" }] }
-      : t.startsWith("SELECT 1") ? { rows: [{ "?column?": 1 }] } : { rows: [] });
-    expect(await setProgress(conflict.pool, { id: "cab_1", expectedUpdatedAt: T, progress: "done" }))
-      .toMatchObject({ ok: false, reason: "CONFLICT", message: "已在别处处理" });
-
-    const missing = fakePool(() => ({ rows: [] }));
-    expect(await setProgress(missing.pool, { id: "cab_1", expectedUpdatedAt: T, progress: "done" }))
-      .toMatchObject({ ok: false, reason: "NOT_FOUND" });
-  });
-
-  it("refuses an integrate card instead of reporting a phantom conflict", async () => {
-    const { pool } = fakePool((t) => t.startsWith("SELECT usage") ? { rows: [{ usage: "integrate", verdict: "keep" }] } : { rows: [] });
-    expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "done" }))
-      .toMatchObject({ ok: false, reason: "INVALID", message: "只有参考自研的卡片可以记录进度" });
-  });
-
-  // Regression: a discarded reference card must not be able to sit at 'building'/'done'/etc — a
-  // discard should retire it from self-build tracking. The WHERE guard's AND verdict = 'keep'
-  // makes the UPDATE miss, and this ambiguity-resolution path must report it as INVALID (a
-  // deliberate refusal), not CONFLICT (which would suggest retrying after a reload helps).
-  it("refuses a discarded reference card instead of reporting a phantom conflict", async () => {
-    const { pool, calls } = fakePool((t) => t.startsWith("SELECT usage") ? { rows: [{ usage: "reference", verdict: "discard" }] } : { rows: [] });
-    expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "building" }))
-      .toMatchObject({ ok: false, reason: "INVALID", message: "只有已保留的卡片可以记录进度" });
-    expect(calls.some((c) => c.text.startsWith("UPDATE caphub_v2.capabilities SET progress"))).toBe(true);
-  });
-
-  it("speaks English when asked", async () => {
-    const { pool } = fakePool(() => ({ rows: [] }));
-    expect(await setProgress(pool, { id: "cab_1", expectedUpdatedAt: T, progress: "todo", link: "ftp://x" }, "en"))
-      .toMatchObject({ ok: false, reason: "INVALID", message: "Link must start with http:// or https://" });
   });
 });
 

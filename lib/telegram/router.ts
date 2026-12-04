@@ -57,15 +57,11 @@ export interface RouterUpdate extends TelegramUpdate {
  * run failed, so no capability row exists yet to look up (see notify.ts's failed-run-with-no-
  * capability selection branch, and decide.ts's handling of it).
  *
- * `"progress-building"`/`"progress-done"`/`"progress-dropped"` (the self-build card's 🔨/✅/🚫
- * buttons — see commands.ts and decide.ts) carry a capability id, like `"keep"`/`"discard"`, and
- * are handled the same optimistic-lock way, just calling `setProgress` instead of `decide`.
- *
  * `"deep"` (the 🔬 深度分析 button on a kept card) carries a capability id too, but queues a
  * deep-analysis run instead of writing the card — so, like `"rerun-capture"`, it never consumes
  * the optimistic-lock token it carries (see decide.ts's handleDeep).
  */
-export type DecisionAction = "keep" | "discard" | "rerun" | "rerun-capture" | "progress-building" | "progress-done" | "progress-dropped" | "deep";
+export type DecisionAction = "keep" | "discard" | "rerun" | "rerun-capture" | "deep";
 
 export type ClassifiedUpdate =
   | { kind: "ignored"; reason: string }
@@ -291,9 +287,6 @@ const ACTION_TO_CODE: Record<DecisionAction, string> = {
   discard: "d",
   rerun: "r",
   "rerun-capture": "rc",
-  "progress-building": "pb",
-  "progress-done": "pd",
-  "progress-dropped": "px",
   deep: "da"
 };
 const CODE_TO_ACTION: Record<string, DecisionAction> = {
@@ -301,9 +294,6 @@ const CODE_TO_ACTION: Record<string, DecisionAction> = {
   d: "discard",
   r: "rerun",
   rc: "rerun-capture",
-  pb: "progress-building",
-  pd: "progress-done",
-  px: "progress-dropped",
   da: "deep"
 };
 

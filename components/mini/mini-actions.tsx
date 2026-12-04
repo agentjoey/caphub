@@ -1,34 +1,27 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { decideAction, editSuggestionAction, rerunAction, setProgressAction, softDeleteAction } from "../../app/actions";
+import { decideAction, editSuggestionAction, rerunAction, softDeleteAction } from "../../app/actions";
 import type { CapabilityType } from "../../lib/analysis/card";
 import { getDict, type Locale } from "../../lib/i18n";
-import { PROGRESS_VALUES, progressLabel, type Progress } from "../../lib/library/labels";
 import { useLockToken } from "../capability/use-lock-token";
 import { SuggestionEditor } from "../review/suggestion-editor";
-import { MainButton } from "./main-button";
 import { useTelegram } from "./telegram-webapp";
 
 type State = "idle" | "busy" | "stale";
 type RerunState = "idle" | "busy";
 
 /**
- * The mobile counterpart of `app/library/[id]/detail-actions.tsx` + `components/capability/progress-control.tsx`
- * combined into one control, for use from both `/mini/library/[id]` (a single card, all writes)
- * and `/mini/review` (one row per pending card, decide/edit/rerun only — no progress, no delete).
+ * The mobile counterpart of `app/library/[id]/detail-actions.tsx`, for use from both
+ * `/mini/library/[id]` (a single card, all writes) and `/mini/review` (one row per pending card,
+ * decide/edit/rerun only — no delete).
  *
- * Every action that carries the row's optimistic-lock token (decide, edit, progress, delete)
- * shares one `state` machine and freezes (`stale`) on CONFLICT instead of retrying with the old
- * token — same discipline as ProgressControl/DetailActions. `rerun` does not carry that token
- * (its CONFLICT just means "already queued/running"), so it gets its own independent state and
- * never freezes the rest of the card.
- *
- * In-page buttons cover every action so the card works standalone outside Telegram too; on top
- * of that, at most one of them — the card's current primary action — is also mirrored onto
- * Telegram's native MainButton (see `primaryAction` below). MainButton itself no-ops outside
- * Telegram (see `getTelegramWebApp`), so mounting it unconditionally here is safe.
+ * Every action that carries the row's optimistic-lock token (decide, edit, delete) shares one
+ * `state` machine and freezes (`stale`) on CONFLICT instead of retrying with the old token —
+ * same discipline as DetailActions. `rerun` does not carry that token (its CONFLICT just means
+ * "already queued/running"), so it gets its own independent state and never freezes the rest of
+ * the card. Every action is an in-page button, so the card works standalone outside Telegram too.
  */
 export function MiniActions({
   id,
@@ -38,10 +31,7 @@ export function MiniActions({
   type,
   usage,
   tags,
-  progress: initialProgress = null,
-  progressLink: initialProgressLink = null,
   allowDelete = false,
-  enableMainButton = true,
   locale = "zh"
 }: {
   id: string;
@@ -51,18 +41,9 @@ export function MiniActions({
   type: CapabilityType;
   usage: "integrate" | "reference";
   tags: string[];
-  /** Self-build progress; only meaningful for a kept `usage='reference'` card. `null` on the
-   * review page (verdict is always 'pending' there, so progress does not apply yet). */
-  progress?: Progress | null;
-  progressLink?: string | null;
   /** Whether the delete control renders — the review page does not offer it (matches desktop's
    * ReviewCard), only the detail page does. */
   allowDelete?: boolean;
-  /** Whether this instance may bind Telegram's native MainButton at all. The detail page shows
-   * exactly one card, so its MainButton unambiguously represents that card's primary action; the
-   * review page renders up to PAGE_SIZE cards at once, where a single global MainButton could
-   * only ever "belong" to one of them — so it passes `false` and keeps every action in-page. */
-  enableMainButton?: boolean;
   locale?: Locale;
 }) {
   const dict = getDict(locale);
@@ -74,15 +55,12 @@ export function MiniActions({
   const [verdict, setVerdict] = useState(initialVerdict);
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [progress, setProgress] = useState<Progress>(initialProgress ?? "todo");
-  const [progressLink, setProgressLink] = useState(initialProgressLink ?? "");
   const [message, setMessage] = useState<string | null>(null);
 
   const [rerunState, setRerunState] = useState<RerunState>("idle");
   const [rerunMessage, setRerunMessage] = useState<string | null>(null);
 
   const locked = state !== "idle";
-  const hasProgress = initialProgress !== null;
 
   async function decide(nextVerdict: "keep" | "discard") {
     if (locked) return;
@@ -109,7 +87,7 @@ export function MiniActions({
   }
 
   async function saveEdit(nextType: CapabilityType, nextUsage: "integrate" | "reference", nextTags: string[]): Promise<string | null> {
-    // Same guard as its five sibling writes: once the card is busy or `stale`, no action may
+    // Same guard as its sibling writes: once the card is busy or `stale`, no action may
     // fire another write with the token this one is about to invalidate (or has already lost).
     if (locked) return null;
     setState("busy");
@@ -133,58 +111,6 @@ export function MiniActions({
     } catch {
       setState("idle");
       return dict.detailActions.genericError;
-    }
-  }
-
-  // The one handler that is also bound to Telegram's native MainButton, whose effect is keyed on
-  // the handler's identity. A plain function declaration gave it a fresh identity on *every*
-  // render, so each `router.refresh()` — i.e. each write anywhere on the card — made the native
-  // button visibly offClick+hide then onClick+show again. Memoized, a re-render that changes
-  // nothing rebinds nothing.
-  const startBuilding = useCallback(async () => {
-    if (locked) return;
-    setState("busy");
-    setMessage(null);
-    try {
-      const result = await setProgressAction(id, updatedAt, "building", progressLink.trim() || null);
-      if (result.ok) {
-        setUpdatedAt(result.updatedAt);
-        setProgress("building");
-        setState("idle");
-        haptic("success");
-        router.refresh();
-        return;
-      }
-      setMessage(result.message);
-      setState(result.reason === "CONFLICT" ? "stale" : "idle");
-      haptic("warning");
-    } catch {
-      setMessage(dict.progressControl.genericError);
-      setState("idle");
-      haptic("warning");
-    }
-  }, [id, dict, haptic, router, setUpdatedAt, locked, updatedAt, progressLink]);
-
-  async function saveProgress() {
-    if (locked) return;
-    setState("busy");
-    setMessage(null);
-    try {
-      const result = await setProgressAction(id, updatedAt, progress, progressLink.trim() || null);
-      if (result.ok) {
-        setUpdatedAt(result.updatedAt);
-        setState("idle");
-        haptic("success");
-        router.refresh();
-        return;
-      }
-      setMessage(result.message);
-      setState(result.reason === "CONFLICT" ? "stale" : "idle");
-      haptic("warning");
-    } catch {
-      setMessage(dict.progressControl.genericError);
-      setState("idle");
-      haptic("warning");
     }
   }
 
@@ -230,19 +156,8 @@ export function MiniActions({
     }
   }
 
-  // No `verdict === 'pending'` branch here: a pending card only ever renders on /mini/review,
-  // which always passes `enableMainButton={false}` (a multi-row queue has no single card for one
-  // global MainButton to represent — see that prop's doc comment), and /mini/library/[id]
-  // redirects pending cards away before this component ever mounts for one. Binding MainButton
-  // to 保留 here would be dead code every real caller disables.
-  const primaryAction =
-    hasProgress && usage === "reference" && progress === "todo"
-      ? { text: dict.progressControl.startBuilding, onClick: startBuilding }
-      : null;
-
   return (
     <div className="mini-actions">
-      {enableMainButton && primaryAction && <MainButton text={primaryAction.text} onClick={primaryAction.onClick} disabled={locked} />}
       <div className="mini-actions__buttons">
         {verdict === "pending" && (
           <>
@@ -275,40 +190,6 @@ export function MiniActions({
       )}
       {message && <p className="inline-error">{message}</p>}
       {rerunMessage && <p className="inline-error">{rerunMessage}</p>}
-
-      {hasProgress && usage === "reference" && (
-        <section className="panel progress-control">
-          <h2 className="panel-title">{dict.progressControl.title}</h2>
-          <div className="segmented" role="group" aria-label={dict.progressControl.stateLegend}>
-            {PROGRESS_VALUES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="btn"
-                aria-pressed={progress === value}
-                disabled={locked}
-                onClick={() => setProgress(value)}
-              >
-                {progressLabel(value, locale)}
-              </button>
-            ))}
-          </div>
-          <label className="progress-control__link" htmlFor={`mini-progress-link-${id}`}>{dict.progressControl.linkLabel}</label>
-          <input
-            id={`mini-progress-link-${id}`}
-            type="url"
-            inputMode="url"
-            value={progressLink}
-            placeholder={dict.progressControl.linkPlaceholder}
-            disabled={locked}
-            onChange={(e) => setProgressLink(e.target.value)}
-          />
-          <p className="progress-control__hint">{dict.progressControl.linkHint}</p>
-          <button type="button" className="btn btn--primary" disabled={locked} onClick={saveProgress}>
-            {state === "busy" ? dict.progressControl.saving : dict.progressControl.save}
-          </button>
-        </section>
-      )}
     </div>
   );
 }

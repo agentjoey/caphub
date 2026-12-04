@@ -53,13 +53,13 @@ describe("library detail page", () => {
     expect(redirect).not.toHaveBeenCalled();
   });
 
-  // Regression for the spurious-CONFLICT bug: ProgressControl and DetailActions each seed the
+  // Regression for the spurious-CONFLICT bug: StatusControl and DetailActions each seed the
   // optimistic-lock token into their own useState, and a router.refresh() after either one saves
   // re-renders this page with a newer detail.updatedAt. Both panels must be handed that fresh
   // token as a plain prop (each re-seeds from it — see useLockToken), and NEITHER may carry a
-  // `key`: keying both on detail.updatedAt made two siblings share one key, which made React
-  // render both panels twice after a refresh (the duplicated 自研进度 panel the owner saw).
-  it("hands both ProgressControl and DetailActions the fresh detail.updatedAt, with no shared key on either", async () => {
+  // `key`: keying sibling panels on detail.updatedAt made them share one key, which made React
+  // render the panels twice after a refresh.
+  it("hands both StatusControl and DetailActions the fresh detail.updatedAt, with no shared key on either", async () => {
     function findByType(node: unknown, typeName: string): { key: unknown; props: Record<string, unknown> } | null {
       if (node === null || typeof node !== "object") return null;
       const el = node as { type?: unknown; props?: Record<string, unknown>; key?: unknown };
@@ -80,28 +80,28 @@ describe("library detail page", () => {
     const staleToken = "2026-09-19T00:00:00.000Z";
     getCapabilityDetail.mockResolvedValueOnce({
       ...baseDetail, verdict: "keep", verdictBy: "human", usage: "reference",
-      progress: "todo", progressLink: null, updatedAt: staleToken
+      status: "active", statusNote: null, updatedAt: staleToken
     });
     const before = await Page({ params: Promise.resolve({ id: "cab_1" }) });
-    const progressBefore = findByType(before, "ProgressControl");
+    const statusBefore = findByType(before, "StatusControl");
     const actionsBefore = findByType(before, "DetailActions");
-    expect(progressBefore?.props.updatedAt).toBe(staleToken);
+    expect(statusBefore?.props.updatedAt).toBe(staleToken);
     expect(actionsBefore?.props.updatedAt).toBe(staleToken);
-    // Two siblings of the same children list may not share a key — null (no key) for both.
-    expect(progressBefore?.key).toBeNull();
+    // Sibling panels may not share a key — null (no key) for both.
+    expect(statusBefore?.key).toBeNull();
     expect(actionsBefore?.key).toBeNull();
 
-    // Simulate the progress-save -> router.refresh() cycle: the row's updated_at moved on.
+    // Simulate the status-save -> router.refresh() cycle: the row's updated_at moved on.
     const freshToken = "2026-09-19T00:00:05.000Z";
     getCapabilityDetail.mockResolvedValueOnce({
       ...baseDetail, verdict: "keep", verdictBy: "human", usage: "reference",
-      progress: "building", progressLink: null, updatedAt: freshToken
+      status: "deprecated", statusNote: null, updatedAt: freshToken
     });
     const after = await Page({ params: Promise.resolve({ id: "cab_1" }) });
     // The panel that did NOT just save (DetailActions) must be given the NEW token — never the
     // stale one it was first rendered with — so its next action doesn't spuriously CONFLICT.
     expect(findByType(after, "DetailActions")?.props.updatedAt).toBe(freshToken);
-    expect(findByType(after, "ProgressControl")?.props.updatedAt).toBe(freshToken);
+    expect(findByType(after, "StatusControl")?.props.updatedAt).toBe(freshToken);
   });
 
   // Regression: detail.sourceUrl is model-supplied (analysis's source_url) and the zod schema

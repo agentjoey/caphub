@@ -13,10 +13,7 @@ export const dynamic = "force-dynamic";
 /**
  * `/mini/review` — the Telegram mini app's pending-decisions queue. Mobile counterpart of
  * `app/review/page.tsx`: same data path (listPending + getCapabilityDetail per row), one
- * `MiniActions` per card (decide/edit/rerun only — no delete, no progress: a still-pending card
- * has neither, same as desktop's ReviewCard). No card here binds Telegram's MainButton to
- * "keep" — with up to PAGE_SIZE cards on the page at once there is no single "current" card for
- * a *global* MainButton to represent, so every action here stays an in-page control instead.
+ * `MiniActions` per card (decide/edit/rerun only — no delete, same as desktop's ReviewCard).
  */
 export default async function MiniReviewPage({
   searchParams
@@ -62,7 +59,6 @@ export default async function MiniReviewPage({
                     type={row.type}
                     usage={row.usage}
                     tags={row.tags}
-                    enableMainButton={false}
                     locale={locale}
                   />
                 </div>

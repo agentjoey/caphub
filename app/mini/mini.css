@@ -47,7 +47,7 @@
  * `.detail-actions__buttons` — same rule (flex, wrap, `--space-2` gap), so up to five buttons
  * (保留/丢弃/改建议/重跑分析/删除) wrap onto their own lines instead of overflowing a 390px
  * screen the way bare inline-blocks with no gap would. `.mini-actions` just stacks its own
- * children (the button row, the edit form, the progress panel) with the same token.
+ * children (the button row, the edit form) with the same token.
  */
 .mini-actions {
   display: flex;
