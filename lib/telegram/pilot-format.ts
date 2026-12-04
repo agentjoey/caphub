@@ -1,5 +1,5 @@
 import { summaryPointLabel, type CapabilityType } from "../analysis/card";
-import { typeLabel } from "../library/labels";
+import { TYPE_LABEL, typeLabel } from "../library/labels";
 import type { MemberItem } from "../members/items";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
 import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
@@ -52,7 +52,8 @@ const LIST_TITLE_MAX_LEN = 80;
 
 function pilotTypeLabel(type: string): string {
   // entities.type is free text; fall back to the raw value for a type the labels don't know.
-  return (typeLabel(type as CapabilityType, "zh") as string | undefined) ?? type;
+  // Only own keys count: "constructor" etc. would otherwise return an Object.prototype member.
+  return Object.hasOwn(TYPE_LABEL, type) ? typeLabel(type as CapabilityType, "zh") : type;
 }
 
 function fits(text: string): boolean {

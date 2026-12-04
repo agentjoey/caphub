@@ -25,6 +25,15 @@ describe("formatPilotCard", () => {
     expect(text).not.toContain("<Code>");
   });
 
+  it("falls back to the raw (escaped) type for Object.prototype names and unknown types", () => {
+    for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty", "a<b>"]) {
+      expect(() => formatPilotCard({ ...CARD, type })).not.toThrow();
+      expect(formatPilotCard({ ...CARD, type }).text).toContain(`类型：${type.replace("<", "&lt;").replace(">", "&gt;")}`);
+      const item = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: new Date(), title: "T", type, card: {} } as MemberItem;
+      expect(() => formatPilotList([item], "h")).not.toThrow();
+    }
+  });
+
   it("shows the type label in Chinese", () => {
     expect(formatPilotCard(CARD).text).toContain("类型：");
     expect(formatPilotCard(CARD).text).not.toMatch(/类型：skill/);
