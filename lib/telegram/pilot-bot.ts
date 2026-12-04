@@ -80,12 +80,21 @@ async function editOrSend(deps: PilotBotDeps, update: Callback, text: string): P
   }
 }
 
-async function answer(deps: PilotBotDeps, update: Callback): Promise<void> {
-  try {
-    await deps.api.answerCallbackQuery({ callbackQueryId: update.callbackId });
-  } catch (error) {
-    logOf(deps)({ msg: "pilot answerCallbackQuery failed", chatId: update.chatId, error: errorMessage(error) });
-  }
+type Answer = (text?: string) => Promise<void>;
+
+/** Answers a button press at most once, optionally with a toast. Never throws; a no-op for messages. */
+function answerOnce(deps: PilotBotDeps, update: Actionable): Answer & { answered: () => boolean } {
+  let done = update.kind !== "callback";
+  const fn = async (text?: string) => {
+    if (done || update.kind !== "callback") return;
+    done = true;
+    try {
+      await deps.api.answerCallbackQuery({ callbackQueryId: update.callbackId, ...(text !== undefined ? { text } : {}) });
+    } catch (error) {
+      logOf(deps)({ msg: "pilot answerCallbackQuery failed", chatId: update.chatId, error: errorMessage(error) });
+    }
+  };
+  return Object.assign(fn, { answered: () => done });
 }
 
 async function overLimit(deps: PilotBotDeps, member: Member): Promise<boolean> {
@@ -103,8 +112,8 @@ async function sendReceipt(deps: PilotBotDeps, update: Submission, captureId: st
   }
 }
 
-async function handleStranger(deps: PilotBotDeps, update: Actionable): Promise<PilotOutcome> {
-  if (update.kind === "callback") await answer(deps, update);
+async function handleStranger(deps: PilotBotDeps, update: Actionable, answer: Answer): Promise<PilotOutcome> {
+  await answer();
   if (update.kind === "callback" && update.action === "register") {
     const result = await registerPilot(deps.pool, {
       telegramUserId: update.from.telegramUserId, displayName: update.from.displayName, maxMembers: deps.maxMembers
@@ -195,9 +204,10 @@ async function handleCommand(deps: PilotBotDeps, member: Member, update: Command
   return { kind: "help" };
 }
 
-async function handleCallback(deps: PilotBotDeps, member: Member, update: Callback): Promise<PilotOutcome> {
-  await answer(deps, update);
+/** Member button presses: hints are the callback toast; successes edit the card. Answered exactly once. */
+async function handleCallback(deps: PilotBotDeps, member: Member, update: Callback, answer: Answer): Promise<PilotOutcome> {
   if (update.action === "register") {
+    await answer();
     await editOrSend(deps, update, PILOT_TEXT.registered);
     return { kind: "registered" };
   }
@@ -206,9 +216,10 @@ async function handleCallback(deps: PilotBotDeps, member: Member, update: Callba
 
   if (update.action === "delete") {
     if (!(await deleteMemberItem(deps.pool, member.id, itemId))) {
-      await send(deps, update, PILOT_TEXT.notFound);
+      await answer(PILOT_TEXT.notFound);
       return { kind: "not-found" };
     }
+    await answer();
     await editOrSend(deps, update, PILOT_TEXT.deleted);
     return { kind: "deleted" };
   }
@@ -216,23 +227,24 @@ async function handleCallback(deps: PilotBotDeps, member: Member, update: Callba
   // reject ("不是这个")
   const item = await getMemberItem(deps.pool, member.id, itemId);
   if (!item) {
-    await send(deps, update, PILOT_TEXT.notFound);
+    await answer(PILOT_TEXT.notFound);
     return { kind: "not-found" };
   }
   // R10: a purged original cannot be re-analysed; no run, not counted.
   if (await isCaptureObjectPurged(deps.pool, member.id, item.captureId)) {
-    await send(deps, update, PILOT_TEXT.objectGone);
+    await answer(PILOT_TEXT.objectGone);
     return { kind: "object-gone" };
   }
   if (await overLimit(deps, member)) {
-    await send(deps, update, PILOT_TEXT.limited);
+    await answer(PILOT_TEXT.limited);
     return { kind: "limited" };
   }
   const run = await rejectMatch(deps.pool, member.id, itemId);
   if (!run) {
-    await send(deps, update, PILOT_TEXT.notFound);
+    await answer(PILOT_TEXT.notFound);
     return { kind: "not-found" };
   }
+  await answer();
   const messageId = await editOrSend(deps, update, PILOT_TEXT.verifying);
   if (messageId !== null) {
     try {
@@ -251,10 +263,11 @@ async function handleCallback(deps: PilotBotDeps, member: Member, update: Callba
 export async function handlePilotUpdate(deps: PilotBotDeps, raw: unknown): Promise<PilotOutcome> {
   const update = classifyPilotUpdate(raw);
   if (update.kind === "ignored") return { kind: "ignored", reason: update.reason };
+  const answer = answerOnce(deps, update);
 
   try {
     const member = await findMemberByTelegramId(deps.pool, update.from.telegramUserId);
-    if (!member) return await handleStranger(deps, update);
+    if (!member) return await handleStranger(deps, update, answer);
     // R1: the owner is routed by chat id before reaching here; never act on the owner row.
     if (member.role === "owner" || member.id === OWNER_MEMBER_ID) return { kind: "ignored", reason: "owner" };
     // R11: a blocked member gets no reply at all, not even a callback answer.
@@ -268,12 +281,14 @@ export async function handlePilotUpdate(deps: PilotBotDeps, raw: unknown): Promi
       case "command":
         return await handleCommand(deps, member, update);
       case "callback":
-        return await handleCallback(deps, member, update);
+        return await handleCallback(deps, member, update, answer);
     }
   } catch (error) {
     const reason = errorMessage(error);
     logOf(deps)({ msg: "handlePilotUpdate failed", chatId: update.chatId, kind: update.kind, error: reason });
-    await send(deps, update, PILOT_TEXT.failed);
+    // An unanswered press gets the failure as its toast; otherwise reply in chat.
+    if (update.kind === "callback" && !answer.answered()) await answer(PILOT_TEXT.failed);
+    else await send(deps, update, PILOT_TEXT.failed);
     return { kind: "failed", reason };
   }
 }

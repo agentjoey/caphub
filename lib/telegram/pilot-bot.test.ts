@@ -85,6 +85,7 @@ function callback(data: string) {
 
 const sentTexts = (calls: Call[]) => calls.filter((c) => c.method === "sendMessage").map((c) => c.params.text);
 const methods = (calls: Call[]) => calls.map((c) => c.method);
+const answers = (calls: Call[]) => calls.filter((c) => c.method === "answerCallbackQuery").map((c) => c.params);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -334,15 +335,15 @@ describe("buttons", () => {
     const { deps, calls } = makeDeps();
     expect(await handlePilotUpdate(deps, callback("pd|itm_x"))).toEqual({ kind: "deleted" });
     expect(deleteMemberItem).toHaveBeenCalledWith(POOL, "mem_p1", "itm_x");
+    expect(answers(calls)).toEqual([{ callbackQueryId: "cq1" }]);
     expect(calls[1]).toEqual({ method: "editMessageText", params: { chatId: CHAT_ID, messageId: 77, text: PILOT_TEXT.deleted } });
   });
 
-  it("delete of an unknown item says not found and edits nothing", async () => {
+  it("delete of an unknown item toasts not found and edits or sends nothing", async () => {
     vi.mocked(deleteMemberItem).mockResolvedValue(false);
     const { deps, calls } = makeDeps();
     expect(await handlePilotUpdate(deps, callback("pd|itm_x"))).toEqual({ kind: "not-found" });
-    expect(methods(calls)).toEqual(["answerCallbackQuery", "sendMessage"]);
-    expect(sentTexts(calls)).toEqual([PILOT_TEXT.notFound]);
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1", text: PILOT_TEXT.notFound } }]);
   });
 
   it("not-this on an unknown item says not found", async () => {
@@ -350,7 +351,7 @@ describe("buttons", () => {
     const { deps, calls } = makeDeps();
     expect(await handlePilotUpdate(deps, callback("pn|itm_x"))).toEqual({ kind: "not-found" });
     expect(getMemberItem).toHaveBeenCalledWith(POOL, "mem_p1", "itm_x");
-    expect(sentTexts(calls)).toEqual([PILOT_TEXT.notFound]);
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1", text: PILOT_TEXT.notFound } }]);
     expect(rejectMatch).not.toHaveBeenCalled();
   });
 
@@ -360,7 +361,7 @@ describe("buttons", () => {
     const { deps, calls } = makeDeps();
     expect(await handlePilotUpdate(deps, callback("pn|itm_x"))).toEqual({ kind: "object-gone" });
     expect(isCaptureObjectPurged).toHaveBeenCalledWith(POOL, "mem_p1", "cap_9");
-    expect(sentTexts(calls)).toEqual([PILOT_TEXT.objectGone]);
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1", text: PILOT_TEXT.objectGone } }]);
     expect(rejectMatch).not.toHaveBeenCalled();
     expect(countRunsToday).not.toHaveBeenCalled();
   });
@@ -371,7 +372,7 @@ describe("buttons", () => {
     vi.mocked(countRunsToday).mockResolvedValue(20);
     const { deps, calls } = makeDeps();
     expect(await handlePilotUpdate(deps, callback("pn|itm_x"))).toEqual({ kind: "limited" });
-    expect(sentTexts(calls)).toEqual([PILOT_TEXT.limited]);
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1", text: PILOT_TEXT.limited } }]);
     expect(rejectMatch).not.toHaveBeenCalled();
   });
 
@@ -382,8 +383,25 @@ describe("buttons", () => {
     const { deps, calls } = makeDeps();
     expect(await handlePilotUpdate(deps, callback("pn|itm_x"))).toEqual({ kind: "rejected", runId: "run_7" });
     expect(rejectMatch).toHaveBeenCalledWith(POOL, "mem_p1", "itm_x");
+    expect(answers(calls)).toEqual([{ callbackQueryId: "cq1" }]);
     expect(calls[1]).toEqual({ method: "editMessageText", params: { chatId: CHAT_ID, messageId: 77, text: PILOT_TEXT.verifying } });
     expect(recordTelegramReceipt).toHaveBeenCalledWith(POOL, "cap_9", { chatId: CHAT_ID, messageId: 77 });
+  });
+
+  it("not-this toasts not found when rejectMatch finds no item", async () => {
+    vi.mocked(getMemberItem).mockResolvedValue(ITEM);
+    vi.mocked(isCaptureObjectPurged).mockResolvedValue(false);
+    vi.mocked(rejectMatch).mockResolvedValue(null);
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, callback("pn|itm_x"))).toEqual({ kind: "not-found" });
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1", text: PILOT_TEXT.notFound } }]);
+  });
+
+  it("a press that fails before answering gets the failure as its only toast", async () => {
+    vi.mocked(deleteMemberItem).mockRejectedValue(new Error("db down"));
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, callback("pd|itm_x"))).toEqual({ kind: "failed", reason: "db down" });
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1", text: PILOT_TEXT.failed } }]);
   });
 
   it("keeps going when answerCallbackQuery fails", async () => {
