@@ -23,4 +23,13 @@ describe("planMigrations", () => {
     expect(update!.sql).toMatch(/ADD CONSTRAINT\s+capabilities_superseded_by_fkey\s+FOREIGN KEY\s*\(superseded_by\)\s+REFERENCES\s+caphub_v2\.capabilities\s*\(id\)\s+ON DELETE SET NULL/i);
     expect(update!.sql).not.toMatch(/UPDATE\s+caphub_v2\.capabilities/i);
   });
+
+  it("017 scopes capture dedupe per member and seeds the owner member", async () => {
+    const sql = await readFile(new URL("./migrations/017_members_entities.sql", import.meta.url), "utf8");
+
+    expect(sql).toMatch(/DROP CONSTRAINT\s+captures_dedupe_key_key/i);
+    expect(sql).toMatch(/UNIQUE\s*\(member_id,\s*dedupe_key\)/i);
+    expect(sql).toMatch(/INSERT INTO caphub_v2\.members[\s\S]*'mem_owner'/i);
+    expect(sql).not.toMatch(/ON DELETE SET NULL/i);
+  });
 });
