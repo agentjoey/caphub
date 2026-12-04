@@ -17,7 +17,7 @@ export function AppShell({ children, locale, dict, pending = 0 }: { children: Re
         </Link>
         <PrimaryNav
           navAria={dict.shell.navAria}
-          labels={{ "/": dict.shell.navCapture, "/review": dict.shell.navReview, "/library": dict.shell.navLibrary }}
+          labels={{ "/": dict.shell.navCapture, "/review": dict.shell.navReview, "/library": dict.shell.navLibrary, "/pilot": dict.shell.navPilot }}
           counts={{ "/review": pending }}
           countAria={dict.shell.navCountAria}
         />
