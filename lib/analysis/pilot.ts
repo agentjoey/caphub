@@ -132,7 +132,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   }
 
   const attach = async (db: PoolClient, entityId: string, method: MatchMethod, score: number | null): Promise<MemberItem> => {
-    const item = await saveMemberItem(db, capture.member_id, { entityId, captureId: lease.captureId, method, score });
+    const item = await saveMemberItem(db, capture.member_id, { entityId, captureId: lease.captureId, method, score }, { reviveDeleted: !forceNew });
     if (!item) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
     if (item.captureId !== lease.captureId) {
       // The member already collects this entity through another capture: this capture's own

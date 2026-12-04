@@ -22,13 +22,16 @@ type Queryable = Pick<Pool | PoolClient, "query">;
 
 /**
  * Saves (or restores) the member's collection item for a capture. Returns null when the capture
- * does not belong to this member. If the member already has another live item for the entity,
+ * does not belong to this member. With `reviveDeleted: false` a capture item the member deleted
+ * stays deleted (and keeps its entity); that deleted item is returned. If the member already has another live item for the entity,
  * that one is returned instead of failing on the (member, entity) unique index.
  */
 export async function saveMemberItem(
   pool: Queryable, memberId: string,
-  input: { entityId: string; captureId: string; method: MatchMethod; score?: number | null }
+  input: { entityId: string; captureId: string; method: MatchMethod; score?: number | null },
+  options: { reviveDeleted?: boolean } = {}
 ): Promise<MemberItem | null> {
+  const revive = options.reviveDeleted ?? true;
   const owns = `EXISTS (SELECT 1 FROM caphub_v2.captures WHERE id = $4 AND member_id = $1)`;
   await pool.query(
     `INSERT INTO caphub_v2.member_items (id, member_id, entity_id, capture_id, match_method, match_score)
@@ -39,7 +42,7 @@ export async function saveMemberItem(
      ON CONFLICT (capture_id) DO UPDATE
         SET deleted_at = NULL, entity_id = excluded.entity_id,
             match_method = excluded.match_method, match_score = excluded.match_score
-      WHERE member_items.member_id = excluded.member_id`,
+      WHERE member_items.member_id = excluded.member_id${revive ? "" : " AND member_items.deleted_at IS NULL"}`,
     [memberId, newId("itm"), input.entityId, input.captureId, input.method, input.score ?? null]
   );
   const { rows } = await pool.query<MemberItem>(
@@ -47,8 +50,22 @@ export async function saveMemberItem(
         AND EXISTS (SELECT 1 FROM caphub_v2.captures WHERE id = $3 AND member_id = $1) LIMIT 1`,
     [memberId, input.entityId, input.captureId]
   );
-  return rows[0] ?? null;
+  if (rows[0] || revive) return rows[0] ?? null;
+  const { rows: own } = await pool.query<MemberItem>(
+    `SELECT mi.id, mi.entity_id AS "entityId", mi.capture_id AS "captureId", mi.created_at AS "createdAt",
+            e.title, e.type, e.card
+       FROM caphub_v2.member_items mi
+       JOIN caphub_v2.entities e ON e.id = mi.entity_id
+      WHERE mi.member_id = $1 AND mi.capture_id = $2 LIMIT 1`,
+    [memberId, input.captureId]
+  );
+  return own[0] ?? null;
 }
+
+// Entities the member rejected (「不是这个」) for this capture and that the re-run has not replaced yet.
+const NOT_REJECTED = `NOT EXISTS (SELECT 1 FROM caphub_v2.entity_mismatches mm
+   WHERE mm.member_id = $1 AND mm.capture_id = $2 AND mm.resolved_entity_id IS NULL
+     AND mm.rejected_entity_id = entity_id)`;
 
 /**
  * The entity this member's capture currently resolves to: its verification event (one per
@@ -59,12 +76,12 @@ export async function saveMemberItem(
  */
 export async function resolveCaptureEntity(pool: Queryable, memberId: string, captureId: string): Promise<string | null> {
   const { rows: verified } = await pool.query<{ entity_id: string }>(
-    "SELECT entity_id FROM caphub_v2.verification_events WHERE member_id = $1 AND capture_id = $2",
+    `SELECT entity_id FROM caphub_v2.verification_events WHERE member_id = $1 AND capture_id = $2 AND ${NOT_REJECTED}`,
     [memberId, captureId]
   );
   if (verified[0]) return verified[0].entity_id;
   const { rows: own } = await pool.query<{ entity_id: string }>(
-    "SELECT entity_id FROM caphub_v2.member_items WHERE member_id = $1 AND capture_id = $2",
+    `SELECT entity_id FROM caphub_v2.member_items WHERE member_id = $1 AND capture_id = $2 AND ${NOT_REJECTED}`,
     [memberId, captureId]
   );
   return own[0]?.entity_id ?? null;

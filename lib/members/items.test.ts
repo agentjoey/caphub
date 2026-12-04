@@ -96,6 +96,44 @@ describe("member items isolation", () => {
     expect(select.text).toMatch(/EXISTS \(SELECT 1 FROM caphub_v2\.captures WHERE id = \$3 AND member_id = \$1\)/);
   });
 
+  it("saveMemberItem with reviveDeleted: false only updates a live capture item", async () => {
+    const { pool, calls } = recorder();
+    await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" }, { reviveDeleted: false });
+    expect(calls[0].text).toMatch(/member_items\.member_id = excluded\.member_id AND member_items\.deleted_at IS NULL/);
+  });
+
+  it("saveMemberItem defaults to reviving a deleted item", async () => {
+    const { pool, calls } = recorder();
+    await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" });
+    expect(calls[0].text).not.toMatch(/excluded\.member_id AND/);
+  });
+
+  it("saveMemberItem with reviveDeleted: false returns the capture's deleted item instead of null", async () => {
+    const calls: string[] = [];
+    const pool = {
+      query: async (text: string) => {
+        calls.push(text);
+        const isSelect = text.trimStart().startsWith("SELECT");
+        return { rows: isSelect && calls.filter((t) => t.trimStart().startsWith("SELECT")).length === 2 ? [ITEM] : [], rowCount: 0 };
+      }
+    } as never;
+    expect(await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" }, { reviveDeleted: false })).toEqual(ITEM);
+    expect(calls[2]).toMatch(/mi\.capture_id = \$2/);
+    expect(calls[2]).not.toMatch(/deleted_at IS NULL/);
+  });
+
+  it("resolveCaptureEntity excludes entities rejected for the capture and not yet re-resolved", async () => {
+    const calls: Array<{ text: string }> = [];
+    const pool = { query: async (text: string) => { calls.push({ text }); return { rows: [], rowCount: 0 }; } } as never;
+    await resolveCaptureEntity(pool, "mem_x", "cap_1");
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const c of calls) {
+      expect(c.text).toMatch(/NOT EXISTS \(SELECT 1 FROM caphub_v2\.entity_mismatches mm/);
+      expect(c.text).toMatch(/mm\.resolved_entity_id IS NULL/);
+      expect(c.text).toMatch(/mm\.rejected_entity_id = entity_id/);
+    }
+  });
+
   it("saveMemberItem returns null when the capture is not this member's", async () => {
     const pool = { query: async () => ({ rows: [], rowCount: 0 }) } as never;
     expect(await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_other", method: "new" })).toBeNull();

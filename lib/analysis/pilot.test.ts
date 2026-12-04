@@ -42,6 +42,8 @@ function deps(kind: Kind, opts: {
   otherItemCapture?: string;
   /** saveMemberItem's re-read finds nothing (capture not the member's). */
   notOwned?: boolean;
+  /** The capture's own item was deleted by the member: only the unfiltered capture lookup finds it. */
+  deletedItem?: boolean;
   /** Entity row returned by the stale-facts lookup; undefined = fresh / no source_url. */
   staleEntity?: { source_url: string; source_facts: Record<string, unknown> | null };
   canonical?: CanonicalResult;
@@ -99,6 +101,7 @@ function deps(kind: Kind, opts: {
     }
     if (text.includes("FROM caphub_v2.member_items mi")) {
       if (opts.notOwned) return { rows: [] };
+      if (opts.deletedItem && text.includes("mi.deleted_at IS NULL")) return { rows: [] };
       return {
         rows: [{
           id: opts.otherItemCapture ? "itm_other" : "itm_1", entityId: values[1], captureId: opts.otherItemCapture ?? values[2],
@@ -319,6 +322,7 @@ describe("runPilotPipeline", () => {
     expect(rejected.values).toEqual(["cap_p", "mem_p"]);
     const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
     expect(insert.text).toContain("ON CONFLICT (capture_id) DO UPDATE");
+    expect(insert.text).toContain("member_items.deleted_at IS NULL");
     expect(insert.values[2]).toBe(out.entityId);
     const resolved = find(sql, "UPDATE caphub_v2.entity_mismatches")[0];
     expect(resolved.client).toBe(true);
@@ -356,6 +360,23 @@ describe("runPilotPipeline", () => {
     expect(retire.client).toBe(true);
     expect(retire.values).toEqual(["cap_p", "mem_p"]);
     expect(find(sql, "INSERT INTO caphub_v2.verification_events")[0].values).toEqual(["mem_p", "ent_b", "cap_p"]);
+  });
+
+  it("force_new: a deleted item stays deleted, but the verification and the mismatch still move", async () => {
+    const { d, sql } = deps("text", {
+      forceNew: true, rejectEntityId: "ent_old", anchorHits: { "github:acme/widget": "ent_b" }, deletedItem: true
+    });
+    const out = await run(d);
+    expect(out).toMatchObject({ entityId: "ent_b", itemId: "itm_1" });
+    expect(find(sql, "INSERT INTO caphub_v2.verification_events")[0].values).toEqual(["mem_p", "ent_b", "cap_p"]);
+    expect(find(sql, "UPDATE caphub_v2.entity_mismatches")[0].values).toEqual(["ent_b", "cap_p", "mem_p"]);
+  });
+
+  it("non-forced run: attaching still revives a deleted item", async () => {
+    const { d, sql } = deps("text", {});
+    await run(d);
+    const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
+    expect(insert.text).not.toContain("member_items.deleted_at IS NULL");
   });
 
   it("fails with CAPTURE_NOT_FOUND when the capture is not the member's", async () => {
