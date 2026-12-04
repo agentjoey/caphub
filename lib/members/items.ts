@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { newId } from "../ids";
 
 // Pilot members' personal collection. Isolation rule: every statement here is scoped by
@@ -17,13 +17,15 @@ const SELECT_ITEM = `SELECT mi.id, mi.entity_id AS "entityId", mi.capture_id AS 
 
 export type MatchMethod = "exact" | "anchor" | "vector" | "new";
 
+type Queryable = Pick<Pool | PoolClient, "query">;
+
 /**
  * Saves (or restores) the member's collection item for a capture. Returns null when the capture
  * does not belong to this member. If the member already has another live item for the entity,
  * that one is returned instead of failing on the (member, entity) unique index.
  */
 export async function saveMemberItem(
-  pool: Pool, memberId: string,
+  pool: Queryable, memberId: string,
   input: { entityId: string; captureId: string; method: MatchMethod; score?: number | null }
 ): Promise<MemberItem | null> {
   const owns = `EXISTS (SELECT 1 FROM caphub_v2.captures WHERE id = $4 AND member_id = $1)`;

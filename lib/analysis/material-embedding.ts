@@ -33,3 +33,26 @@ export async function embedMaterialQuery(
     return null;
   }
 }
+
+/**
+ * A document embedding for a new shared entity's own `embedding` column (pilot path). Same
+ * non-fatal contract as `embedMaterialQuery`: no key, provider error or timeout resolve to null,
+ * and the entity is then stored without an embedding.
+ */
+export async function embedMaterialDocument(
+  apiKey: string | undefined,
+  text: string,
+  signal: AbortSignal,
+  fetchImpl?: typeof fetch
+): Promise<number[] | null> {
+  if (!apiKey || !text.trim()) return null;
+  try {
+    const embed = createGeminiEmbed({ apiKey, fetch: fetchImpl });
+    const [vector] = await embed.embed([text], "document", signal);
+    return vector ?? null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`analysis: entity document embedding failed, storing the entity without one (${message})`);
+    return null;
+  }
+}

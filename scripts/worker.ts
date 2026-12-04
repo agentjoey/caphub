@@ -4,7 +4,6 @@ import type { Server } from "node:http";
 import type { Pool } from "pg";
 import { createDeepAnalysisDeps, runDeepAnalysis } from "../lib/analysis/deep";
 import { createEnrichDeps, runEnrichment } from "../lib/analysis/enrich";
-import { runPipeline } from "../lib/analysis/pipeline";
 import { loadConfig, type WorkerConfig } from "../lib/config";
 import { createPool } from "../lib/db/pool";
 import { ensureOwnerTelegramId } from "../lib/members/members";
@@ -23,7 +22,7 @@ import { runNotifyTick, type NotifyTickDeps } from "../lib/telegram/notify";
 import type { SearchDeps } from "../lib/telegram/search";
 import { EmbedBackoff } from "../lib/worker/embed-backoff";
 import { runEmbedTick } from "../lib/worker/embeddings";
-import { buildWorkerPipelines, selectPipelineDeps } from "../lib/worker/pipelines";
+import { buildWorkerPipelines, runAnalysisLease, selectPipelineDeps } from "../lib/worker/pipelines";
 import { runReviewTick } from "../lib/worker/reviews";
 import { runTick } from "../lib/worker/tick";
 import { IdleTracker, idlePolicyFromEnv } from "../lib/worker/idle";
@@ -296,7 +295,7 @@ async function main() {
             run: (lease, signal) => {
               const deps = selectPipelineDeps(pipelines, lease.pipeline);
               if (!deps) throw Object.assign(new Error(`no pipeline deps available for '${lease.pipeline}'`), { code: "PIPELINE_UNAVAILABLE" });
-              return runPipeline(deps, lease, signal);
+              return runAnalysisLease(deps, lease, signal, config.entityMatchQueryThreshold);
             },
             clock: () => new Date(),
             ownerToken: randomUUID,

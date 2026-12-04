@@ -188,7 +188,7 @@ export type EnrichCard = z.infer<ReturnType<typeof enrichCardSchemaFor>>;
  * values win over whatever the model wrote for the same key, rather than trusting the model to
  * have copied them correctly.
  */
-function mergeSourceFacts(modelFacts: SourceFacts, canonical: CanonicalResult): SourceFacts {
+export function mergeSourceFacts(modelFacts: SourceFacts, canonical: CanonicalResult): SourceFacts {
   if (!canonical || canonical.kind !== "repo") return modelFacts;
   const f = canonical.facts;
   const merged: SourceFacts = { ...modelFacts };

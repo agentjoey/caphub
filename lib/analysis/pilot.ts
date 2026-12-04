@@ -1,0 +1,223 @@
+import type { PoolClient } from "pg";
+import { anchorsFromFacts } from "../entities/anchors";
+import { createEntity, type EntityContent } from "../entities/entities";
+import { anchorsFromText, matchAnchors, matchExact, matchVector, recordVerification, scrubOwnerRefs } from "../entities/match";
+import { saveMemberItem, type MatchMethod, type MemberItem } from "../members/items";
+import { withLeaseTransaction, type Lease } from "../queue/runs";
+import { jsonStringifyStripNul } from "../text/sanitize";
+import type { RunBudget } from "./budget";
+import { fetchCanonical, type CanonicalResult } from "./canonical";
+import { finalizeSourceFacts, type Extraction, type SourceFacts } from "./card";
+import { embeddingText } from "./embedding";
+import { mergeSourceFacts } from "./enrich";
+import type { Material } from "./material";
+import { budgetFor, extractMaterial, loadCapture, loadMaterial, runSearch, TIMEOUTS, type CaptureRow, type PipelineDeps } from "./pipeline";
+import { collectPrompts } from "./prompt-locate";
+import { reasonPrompt, searchQuery } from "./prompts";
+import { cardSchemaFor, loadScenarios } from "./scenarios";
+import { runStructured, withTimeout } from "./structured";
+
+/** R5: a hit entity's source facts are refreshed when older than this. */
+export const FACTS_REFRESH_AFTER_DAYS = 30;
+/** R5: the refresh fetch is cut off after this long; it never fails the run. */
+export const FACTS_REFRESH_TIMEOUT_MS = 10_000;
+
+export interface PilotDeps extends PipelineDeps {
+  /** Query-vs-entity cosine threshold; null disables vector matching (R3). */
+  queryThreshold: number | null;
+  /** R5 refresh fetch; defaults to canonical.ts's fetchCanonical. Injected for tests. */
+  fetchCanonical?: (url: string, signal: AbortSignal) => Promise<CanonicalResult>;
+}
+
+export interface PilotResult { entityId: string; itemId: string; method: MatchMethod }
+
+interface Hit { entityId: string; method: MatchMethod; score: number | null }
+
+/** Applies `scrubOwnerRefs` to every string inside a JSON-like value. */
+function scrubDeep<T>(value: T): T {
+  if (typeof value === "string") return scrubOwnerRefs(value) as T;
+  if (Array.isArray(value)) return value.map(scrubDeep) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubDeep(v)])) as T;
+  }
+  return value;
+}
+
+/** Identification anchors: capture url and text, then the extraction's source hints and visible text. */
+function identifyAnchors(capture: CaptureRow, extraction: Extraction | null): string[] {
+  const texts = [capture.url ?? "", capture.text ?? "", ...(extraction?.source_hints ?? []), extraction?.visible_text ?? ""];
+  return [...new Set(texts.flatMap((t) => anchorsFromText(t)))];
+}
+
+/**
+ * Analysis for a pilot member's capture (A1-2, spec section 2): exact match → identification →
+ * anchor match → optional vector match → reuse the hit entity; on a miss, search + reason with
+ * no owner-library context and create a new shared entity. Never reads the owner's capabilities
+ * (beyond match.ts's entity-liveness check) or other members' items, and never sends owner
+ * library content to a model.
+ */
+export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: AbortSignal): Promise<PilotResult> {
+  const capture = await loadCapture(deps.pool, lease.captureId);
+  const run = (await deps.pool.query<{ force_new: boolean; reject_entity_id: string | null }>(
+    "SELECT force_new, reject_entity_id FROM caphub_v2.analysis_runs WHERE id = $1", [lease.runId])).rows[0];
+  const forceNew = run?.force_new === true;
+  const rejectEntityId = run?.reject_entity_id ?? null;
+
+  let hit: Hit | null = null;
+  if (!forceNew) {
+    const entityId = await matchExact(deps.pool, { dedupeKey: capture.dedupe_key, captureId: lease.captureId });
+    if (entityId) hit = { entityId, method: "exact", score: null };
+  }
+
+  // Identification. Only an image gets a model call here (vision); a video is identified by its
+  // URL alone, and its Gemini extraction runs only on a miss.
+  let material: Material | null = null;
+  let budget: RunBudget | null = null;
+  let extraction: Extraction | null = null;
+  let extracted = false;
+  let anchors: string[] = [];
+  if (!hit) {
+    if (capture.kind === "image") {
+      material = await loadMaterial(deps, capture, signal);
+      budget = budgetFor(material);
+      ({ material, extraction } = await extractMaterial(deps, lease.runId, material, budget, signal));
+      extracted = true;
+    }
+    anchors = identifyAnchors(capture, extraction);
+    const entityId = await matchAnchors(deps.pool, anchors, { excludeEntityId: rejectEntityId });
+    if (entityId) hit = { entityId, method: "anchor", score: null };
+  }
+
+  if (!hit && !forceNew && deps.queryThreshold !== null) {
+    const seed = (extraction?.what ?? capture.text ?? capture.url ?? "").trim();
+    if (seed) {
+      let embedding: number[] | null = null;
+      try {
+        embedding = await deps.embedQuery(seed, signal);
+      } catch (error) {
+        console.warn(`pilot: query embedding threw, skipping vector match (${error instanceof Error ? error.message : String(error)})`);
+      }
+      if (embedding) {
+        const v = await matchVector(deps.pool, embedding, deps.queryThreshold, { excludeEntityId: rejectEntityId });
+        if (v) hit = { entityId: v.entityId, method: "vector", score: v.score };
+      }
+    }
+  }
+
+  const attach = async (db: PoolClient, entityId: string, method: MatchMethod, score: number | null): Promise<MemberItem> => {
+    const item = await saveMemberItem(db, capture.member_id, { entityId, captureId: lease.captureId, method, score });
+    if (!item) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
+    if (item.captureId !== lease.captureId) {
+      // The member already collects this entity through another capture: this capture's own
+      // item (if any, e.g. still pointing at a rejected entity) must not linger.
+      await db.query(
+        "UPDATE caphub_v2.member_items SET deleted_at = now() WHERE capture_id = $1 AND member_id = $2 AND deleted_at IS NULL",
+        [lease.captureId, capture.member_id]
+      );
+    }
+    await recordVerification(db, { memberId: capture.member_id, entityId, captureId: lease.captureId });
+    if (forceNew) {
+      await db.query(
+        "UPDATE caphub_v2.entity_mismatches SET resolved_entity_id = $1 WHERE capture_id = $2 AND member_id = $3 AND resolved_entity_id IS NULL",
+        [entityId, lease.captureId, capture.member_id]
+      );
+    }
+    return item;
+  };
+
+  if (hit) {
+    const found = hit;
+    const item = await withLeaseTransaction(deps.pool, lease, signal, (db) => attach(db, found.entityId, found.method, found.score));
+    console.log(JSON.stringify({ runId: lease.runId, step: "match", method: found.method, entityId: found.entityId }));
+    await refreshSourceFacts(deps, lease.runId, found.entityId, signal);
+    return { entityId: found.entityId, itemId: item.id, method: found.method };
+  }
+
+  // Miss: full analysis without any owner-library context (R4).
+  material ??= await loadMaterial(deps, capture, signal);
+  budget ??= budgetFor(material);
+  if (!extracted) ({ material, extraction } = await extractMaterial(deps, lease.runId, material, budget, signal));
+  const search = await runSearch(deps, lease.runId, searchQuery(extraction, material), budget, signal);
+  const scenarios = await loadScenarios(deps.pool);
+  if (!scenarios.length) throw new Error("no scenarios configured in caphub_v2.scenarios; cannot run reason step");
+  const card = await runStructured({
+    pool: deps.pool, runId: lease.runId, step: "reason", call: deps.reason,
+    prompt: reasonPrompt({ material, extraction, sources: search.sources, similar: [], existingTags: [], scenarios }),
+    schemaName: "capability_card", schema: cardSchemaFor(scenarios.map((s) => s.slug), undefined, []),
+    budget, timeoutMs: TIMEOUTS.reason, signal
+  });
+  const found = collectPrompts({ material, extraction, locators: card.prompt_locators });
+
+  const content: EntityContent = {
+    title: scrubOwnerRefs(card.title), type: card.type, summary: scrubOwnerRefs(card.summary),
+    summaryPoints: scrubDeep(card.summary_points), playbook: scrubDeep(card.playbook),
+    // Verbatim prompts come from the submission itself, never from the model.
+    prompts: found.prompts,
+    sourceUrl: card.source_url, sourceFacts: card.source_facts
+  };
+  const entityAnchors = [...new Set([...anchors, ...anchorsFromFacts({ sourceFacts: card.source_facts, sourceUrl: card.source_url })])];
+  const chosen = scenarios.filter((s) => card.scenarios.includes(s.slug));
+  const text = embeddingText({
+    title: content.title, summary: content.summary ?? "", summaryPoints: scrubDeep(card.summary_points), tags: card.tags,
+    scenarioLabels: [...chosen.map((s) => s.labelZh), ...chosen.map((s) => s.labelEn)]
+  });
+  let embedding: number[] | null = null;
+  if (deps.embedDocument) {
+    try {
+      embedding = await deps.embedDocument(text, signal);
+    } catch (error) {
+      console.warn(`pilot: entity embedding threw, storing the entity without one (${error instanceof Error ? error.message : String(error)})`);
+    }
+  }
+
+  // Entity creation and its first reference commit together: the orphan-entity purge would
+  // otherwise be free to delete an entity left unreferenced between two transactions.
+  const created = await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
+    const entityId = await createEntity(db, content, entityAnchors, embedding);
+    const item = await attach(db, entityId, "new", null);
+    return { entityId, item };
+  });
+  console.log(JSON.stringify({ runId: lease.runId, step: "match", method: "new", entityId: created.entityId }));
+  return { entityId: created.entityId, itemId: created.item.id, method: "new" };
+}
+
+/**
+ * R5: refreshes a hit entity's source facts from its canonical source when they are missing or
+ * older than FACTS_REFRESH_AFTER_DAYS. No model call; runs after the match has committed, is cut
+ * off after FACTS_REFRESH_TIMEOUT_MS, and any failure is only logged.
+ */
+async function refreshSourceFacts(deps: PilotDeps, runId: string, entityId: string, signal: AbortSignal): Promise<void> {
+  const t = withTimeout(signal, FACTS_REFRESH_TIMEOUT_MS);
+  try {
+    const row = (await deps.pool.query<{ source_url: string; source_facts: SourceFacts | null }>(
+      `SELECT source_url, source_facts FROM caphub_v2.entities
+        WHERE id = $1 AND source_url IS NOT NULL
+          AND (facts_refreshed_at IS NULL OR facts_refreshed_at < now() - make_interval(days => $2))`,
+      [entityId, FACTS_REFRESH_AFTER_DAYS]
+    )).rows[0];
+    if (!row) return;
+    const fetchFn = deps.fetchCanonical ?? ((url: string, s: AbortSignal) => fetchCanonical(url, { fetch, signal: s }));
+    // Raced against the timer as well, so a fetch that ignores its signal cannot hold the run.
+    const timedOut = new Promise<"timeout">((resolve) => {
+      if (t.signal.aborted) resolve("timeout");
+      else t.signal.addEventListener("abort", () => resolve("timeout"), { once: true });
+    });
+    const canonical = await Promise.race([fetchFn(row.source_url, t.signal), timedOut]);
+    if (canonical === "timeout" || t.timedOut()) throw new Error("timed out");
+    if (!canonical) throw new Error("canonical fetch returned nothing");
+    // Only a repo fetch carries facts; a page fetch just marks the facts as checked.
+    if (canonical.kind === "repo") {
+      const facts = finalizeSourceFacts(mergeSourceFacts(row.source_facts ?? {}, canonical));
+      await deps.pool.query(
+        "UPDATE caphub_v2.entities SET source_facts = $2::jsonb, facts_refreshed_at = now(), updated_at = now() WHERE id = $1",
+        [entityId, jsonStringifyStripNul(facts)]
+      );
+    } else {
+      await deps.pool.query("UPDATE caphub_v2.entities SET facts_refreshed_at = now() WHERE id = $1", [entityId]);
+    }
+  } catch (error) {
+    console.warn(JSON.stringify({ runId, entityId, factsRefreshFailed: error instanceof Error ? error.message : String(error) }));
+  } finally {
+    t.clear();
+  }
+}

@@ -21,12 +21,16 @@ const objects = {
 } as never;
 
 describe("submitCapture", () => {
-  it("rejects non-owner captures until the pilot pipeline is wired (AJ-1636)", async () => {
+  it("inserts and enqueues a pilot member's capture like any other (AJ-1636)", async () => {
     const { pool, queries } = fakePool(null);
-    await expect(
-      submitCapture({ pool, objects, pipeline: "minimax" }, { source: "telegram", kind: "text", text: "hi", memberId: "mem_pilot" })
-    ).rejects.toThrow("non-owner captures are not wired yet (AJ-1636)");
-    expect(queries).toEqual([]);
+    const out = await submitCapture({ pool, objects, pipeline: "minimax" }, { source: "telegram", kind: "text", text: "hi", memberId: "mem_pilot" });
+    expect(out.duplicate).toBe(false);
+    expect(out.runId).toMatch(/^run_/);
+    const dedupe = queries.find((q) => q.text.startsWith("SELECT id FROM caphub_v2.captures"))!;
+    expect(dedupe.values[1]).toBe("mem_pilot");
+    const insert = queries.find((q) => q.text.startsWith("INSERT INTO caphub_v2.captures"))!;
+    expect(insert.values[11]).toBe("mem_pilot");
+    expect(queries.some((q) => q.text.startsWith("INSERT INTO caphub_v2.analysis_runs"))).toBe(true);
   });
   it("inserts capture and queued run for new text", async () => {
     const { pool, queries } = fakePool(null);
