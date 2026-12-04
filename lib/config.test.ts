@@ -27,6 +27,19 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...worker, ENTITY_MATCH_DOC_THRESHOLD: "1.5" }, "worker")).toThrow();
     expect(() => loadConfig({ ...worker, ENTITY_MATCH_QUERY_THRESHOLD: "-0.1" }, "worker")).toThrow();
   });
+  it("parses pilot limits as positive integers", () => {
+    const d = loadConfig(worker, "worker");
+    expect(d.pilotMaxMembers).toBe(50);
+    expect(d.pilotDailyLimit).toBe(20);
+    const c = loadConfig({ ...worker, PILOT_MAX_MEMBERS: "10", PILOT_DAILY_LIMIT: "5" }, "worker");
+    expect(c.pilotMaxMembers).toBe(10);
+    expect(c.pilotDailyLimit).toBe(5);
+    expect(loadConfig({ ...worker, PILOT_MAX_MEMBERS: "" }, "worker").pilotMaxMembers).toBe(50);
+    for (const bad of ["0", "-1", "abc", "1.5"]) {
+      expect(() => loadConfig({ ...worker, PILOT_MAX_MEMBERS: bad }, "worker")).toThrow();
+      expect(() => loadConfig({ ...worker, PILOT_DAILY_LIMIT: bad }, "worker")).toThrow();
+    }
+  });
   it("rejects non-https s3 endpoint", () => {
     expect(() => loadConfig({ ...worker, S3_ENDPOINT: "http://x" }, "worker")).toThrow();
   });

@@ -28,6 +28,8 @@ const envSchema = z.object({
   VERDICT_AUTO_THRESHOLD: z.coerce.number().min(0).max(1).default(0.8),
   ENTITY_MATCH_DOC_THRESHOLD: z.preprocess(unsetIfEmpty, z.coerce.number().min(0).max(1).default(0.96)),
   ENTITY_MATCH_QUERY_THRESHOLD: z.preprocess(unsetIfEmpty, z.coerce.number().min(0).max(1).optional()),
+  PILOT_MAX_MEMBERS: z.preprocess(unsetIfEmpty, z.coerce.number().int().positive().default(50)),
+  PILOT_DAILY_LIMIT: z.preprocess(unsetIfEmpty, z.coerce.number().int().positive().default(20)),
   ANALYSIS_ENABLED: boolTrue,
   RETENTION_ENABLED: boolTrue,
   TELEGRAM_ENABLED: bool
@@ -52,6 +54,8 @@ export interface Config {
   verdictAutoThreshold: number;
   entityMatchDocThreshold: number;
   entityMatchQueryThreshold: number | null;
+  pilotMaxMembers: number;
+  pilotDailyLimit: number;
   analysisEnabled: boolean;
   retentionEnabled: boolean;
   geminiVideoModel: string;
@@ -101,6 +105,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ro
     verdictAutoThreshold: e.VERDICT_AUTO_THRESHOLD,
     entityMatchDocThreshold: e.ENTITY_MATCH_DOC_THRESHOLD,
     entityMatchQueryThreshold: e.ENTITY_MATCH_QUERY_THRESHOLD ?? null,
+    pilotMaxMembers: e.PILOT_MAX_MEMBERS,
+    pilotDailyLimit: e.PILOT_DAILY_LIMIT,
     analysisEnabled: e.ANALYSIS_ENABLED,
     retentionEnabled: e.RETENTION_ENABLED,
     geminiVideoModel: e.GEMINI_VIDEO_MODEL

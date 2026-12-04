@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createTelegramApi } from "./api";
-import { COMMANDS, handleCommand, PENDING_SHOW_LIMIT, syncCommands, type CommandDeps } from "./commands";
+import { handleCommand, OWNER_COMMANDS, PILOT_COMMANDS, PENDING_SHOW_LIMIT, syncCommands, type CommandDeps } from "./commands";
 
 const SCENARIO_ROWS = [{ slug: "coding", label_zh: "写代码", label_en: "Coding", keywords: ["code"] }];
 
@@ -213,50 +213,77 @@ describe("handleCommand", () => {
 });
 
 describe("syncCommands", () => {
-  it("calls setMyCommands with the five commands", async () => {
-    const setMyCommands = vi.fn(async () => true as const);
-    const setChatMenuButton = vi.fn(async () => true as const);
-    await syncCommands({ setMyCommands, setChatMenuButton });
-    expect(setMyCommands).toHaveBeenCalledWith({ commands: COMMANDS });
-    expect(COMMANDS.map((c) => c.command)).toEqual(["help", "find", "add", "pending", "stats"]);
+  const WEB_APP_BUTTON = { type: "web_app", text: "能力库", web_app: { url: "https://caphub.agentjoey.ai/mini" } };
+
+  function recordingApi(failOn?: string) {
+    const calls: Array<[string, unknown]> = [];
+    const make = (name: string) => async (params: unknown) => {
+      calls.push([name, params]);
+      if (name === failOn) throw new Error("down");
+      return true as const;
+    };
+    return { api: { setMyCommands: make("setMyCommands"), setChatMenuButton: make("setChatMenuButton") } as never, calls };
+  }
+
+  it("defines the owner and pilot command sets", () => {
+    expect(OWNER_COMMANDS.map((c) => c.command)).toEqual(["help", "find", "add", "pending", "stats", "members", "block", "unblock"]);
+    expect(OWNER_COMMANDS.slice(0, 5)).toEqual([
+      { command: "help", description: "查看使用说明" },
+      { command: "find", description: "搜索能力库" },
+      { command: "add", description: "投递一段文字" },
+      { command: "pending", description: "查看待处理卡片" },
+      { command: "stats", description: "查看统计信息" }
+    ]);
+    expect(OWNER_COMMANDS.slice(5)).toEqual([
+      { command: "members", description: "查看试点成员" },
+      { command: "block", description: "停用成员" },
+      { command: "unblock", description: "恢复成员" }
+    ]);
+    expect(PILOT_COMMANDS).toEqual([
+      { command: "list", description: "我最近的收藏" },
+      { command: "search", description: "搜索我的收藏" },
+      { command: "help", description: "使用说明" }
+    ]);
   });
 
-  it("logs and does not throw when setMyCommands fails, and still sets the menu button", async () => {
+  it("sets pilot commands by default, owner commands and the Mini App button for the owner chat only", async () => {
+    const { api, calls } = recordingApi();
+    await syncCommands(api, 42);
+    expect(calls).toEqual([
+      ["setMyCommands", { commands: PILOT_COMMANDS }],
+      ["setMyCommands", { commands: OWNER_COMMANDS, scope: { type: "chat", chat_id: 42 } }],
+      ["setChatMenuButton", { menuButton: { type: "commands" } }],
+      ["setChatMenuButton", { menuButton: WEB_APP_BUTTON, chatId: 42 }]
+    ]);
+  });
+
+  it("logs and keeps going when any one call fails", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const setMyCommands = vi.fn(async () => { throw new Error("down"); });
-    const setChatMenuButton = vi.fn(async () => true as const);
-    await expect(syncCommands({ setMyCommands, setChatMenuButton })).resolves.toBeUndefined();
-    expect(error).toHaveBeenCalled();
-    expect(setChatMenuButton).toHaveBeenCalled();
+    for (const failing of ["setMyCommands", "setChatMenuButton"]) {
+      error.mockClear();
+      const { api, calls } = recordingApi(failing);
+      await expect(syncCommands(api, 42)).resolves.toBeUndefined();
+      expect(calls).toHaveLength(4);
+      expect(error).toHaveBeenCalledTimes(2);
+    }
     error.mockRestore();
   });
 
-  it("logs and does not throw when setChatMenuButton fails, independent of setMyCommands", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const setMyCommands = vi.fn(async () => true as const);
-    const setChatMenuButton = vi.fn(async () => { throw new Error("down"); });
-    await expect(syncCommands({ setMyCommands, setChatMenuButton })).resolves.toBeUndefined();
-    expect(setMyCommands).toHaveBeenCalled();
-    expect(error).toHaveBeenCalled();
-    error.mockRestore();
-  });
-
-  // AJ-301 Task 5: assert against the HTTP body that actually reaches the Telegram API, not
-  // against a fake's captured params — an M3 lesson (buttons that never actually applied still
-  // passed because the test only checked what the fake recorded).
-  it("sets a menu button that opens the mini app", async () => {
-    let menuButtonBody: Record<string, unknown> | undefined;
+  // Assert against the HTTP body that actually reaches the Telegram API, not a fake's captured params.
+  it("sends the right HTTP bodies for each chat scope", async () => {
+    const sent: Array<{ method: string; body: Record<string, unknown> }> = [];
     const fetchFn = (async (u: string, i: RequestInit) => {
-      const body = JSON.parse(i.body as string) as Record<string, unknown>;
-      if (u.toString().endsWith("/setChatMenuButton")) menuButtonBody = body;
+      sent.push({ method: u.toString().split("/").pop()!, body: JSON.parse(i.body as string) });
       return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
     }) as unknown as typeof fetch;
     const api = createTelegramApi({ token: "123:tok", fetch: fetchFn });
 
-    await syncCommands(api);
+    await syncCommands(api, 42);
 
-    expect(menuButtonBody).toEqual({
-      menu_button: { type: "web_app", text: "能力库", web_app: { url: "https://caphub.agentjoey.ai/mini" } }
+    expect(sent.find((s) => s.method === "setChatMenuButton" && s.body.chat_id === 42)!.body).toEqual({
+      chat_id: 42, menu_button: WEB_APP_BUTTON
     });
+    expect(sent.find((s) => s.method === "setChatMenuButton" && !("chat_id" in s.body))!.body).toEqual({ menu_button: { type: "commands" } });
+    expect(sent.find((s) => s.method === "setMyCommands" && !("scope" in s.body))!.body).toEqual({ commands: PILOT_COMMANDS });
   });
 });

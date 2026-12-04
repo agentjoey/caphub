@@ -234,7 +234,7 @@ async function main() {
         } catch (e) {
           log({ telegram: "getMe-failed", error: e instanceof Error ? e.message : String(e) });
         }
-        await syncCommands(wiring.api); // never throws — logs its own failure
+        await syncCommands(wiring.api, Number(config.telegram.ownerChatId)); // never throws — logs its own failure
         telegramLoop = runTelegramLoop(wiring, notifyDemand, log, controller.signal);
       } else {
         log({ telegram: "poll-loop-not-started-for-mode", mode });

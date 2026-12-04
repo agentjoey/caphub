@@ -29,13 +29,23 @@ const NO_PENDING_TEXT = "目前没有待处理的卡片";
 const UNKNOWN_COMMAND_TEXT = "不认识这个命令，发送 /help 看看能做什么";
 const GENERIC_ERROR_TEXT = "出了点问题，请稍后重试";
 
-/** The five slash commands the bot registers with Telegram (`setMyCommands`). */
-export const COMMANDS: BotCommand[] = [
+/** Owner chat command menu (`setMyCommands` with a `chat` scope). */
+export const OWNER_COMMANDS: BotCommand[] = [
   { command: "help", description: "查看使用说明" },
   { command: "find", description: "搜索能力库" },
   { command: "add", description: "投递一段文字" },
   { command: "pending", description: "查看待处理卡片" },
-  { command: "stats", description: "查看统计信息" }
+  { command: "stats", description: "查看统计信息" },
+  { command: "members", description: "查看试点成员" },
+  { command: "block", description: "停用成员" },
+  { command: "unblock", description: "恢复成员" }
+];
+
+/** Default command menu, shown to every chat except the owner's (pilot members). */
+export const PILOT_COMMANDS: BotCommand[] = [
+  { command: "list", description: "我最近的收藏" },
+  { command: "search", description: "搜索我的收藏" },
+  { command: "help", description: "使用说明" }
 ];
 
 export type CommandDeps = SearchDeps;
@@ -212,29 +222,31 @@ export async function handleCommand(deps: CommandDeps, params: CommandParams): P
   }
 }
 
-/** The text on the bot-wide menu button that opens the Mini App (`/mini`). */
+/** The text on the owner's menu button that opens the Mini App (`/mini`). */
 const MENU_BUTTON_TEXT = "能力库";
 
 /**
- * `setMyCommands` and `setChatMenuButton` at worker startup. Both failures only log — a stale
- * command list or menu button is never fatal, and one failing must not skip the other.
- *
- * The menu button is a `web_app` button (see {@link MenuButton}), which Telegram only honors in
- * private chats — this bot only ever talks to its owner privately, so that's exactly this bot's
- * only chat type. With no `chat_id` in the request, this sets the *default* menu button for every
- * private chat with the bot, rather than one specific chat.
+ * Per-chat command menus and menu buttons at worker startup: everyone gets the pilot commands and
+ * the plain `commands` menu button by default; only the owner's chat gets the owner commands and
+ * the Mini App button (a `web_app` button, which Telegram honors in private chats only). Each call
+ * only logs on failure — a stale menu is never fatal, and one failing must not skip the others.
  */
-export async function syncCommands(api: Pick<TelegramApi, "setMyCommands" | "setChatMenuButton">): Promise<void> {
-  try {
-    await api.setMyCommands({ commands: COMMANDS });
-  } catch (error) {
-    console.error(JSON.stringify({ msg: "telegram setMyCommands failed", error: error instanceof Error ? error.message : String(error) }));
-  }
-  try {
-    await api.setChatMenuButton({
-      menuButton: { type: "web_app", text: MENU_BUTTON_TEXT, web_app: { url: `${publicBaseUrl()}/mini` } }
-    });
-  } catch (error) {
-    console.error(JSON.stringify({ msg: "telegram setChatMenuButton failed", error: error instanceof Error ? error.message : String(error) }));
-  }
+export async function syncCommands(
+  api: Pick<TelegramApi, "setMyCommands" | "setChatMenuButton">,
+  ownerChatId: number | string
+): Promise<void> {
+  const attempt = async (what: string, call: () => Promise<unknown>) => {
+    try {
+      await call();
+    } catch (error) {
+      console.error(JSON.stringify({ msg: `telegram ${what} failed`, error: error instanceof Error ? error.message : String(error) }));
+    }
+  };
+  await attempt("setMyCommands (default)", () => api.setMyCommands({ commands: PILOT_COMMANDS }));
+  await attempt("setMyCommands (owner)", () => api.setMyCommands({ commands: OWNER_COMMANDS, scope: { type: "chat", chat_id: ownerChatId } }));
+  await attempt("setChatMenuButton (default)", () => api.setChatMenuButton({ menuButton: { type: "commands" } }));
+  await attempt("setChatMenuButton (owner)", () => api.setChatMenuButton({
+    menuButton: { type: "web_app", text: MENU_BUTTON_TEXT, web_app: { url: `${publicBaseUrl()}/mini` } },
+    chatId: ownerChatId
+  }));
 }

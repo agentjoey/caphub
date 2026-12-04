@@ -18,6 +18,8 @@ function config(tavilyApiKey?: string): Config {
     verdictAutoThreshold: 0.8,
     entityMatchDocThreshold: 0.96,
     entityMatchQueryThreshold: null,
+    pilotMaxMembers: 50,
+    pilotDailyLimit: 20,
     analysisEnabled: true,
     retentionEnabled: true,
     geminiVideoModel: "gemini-3.8-flash"

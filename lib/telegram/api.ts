@@ -23,15 +23,13 @@ export interface InlineKeyboardMarkup {
 }
 
 /**
- * `setChatMenuButton`'s `menu_button` payload for a bot-wide `web_app` button (Telegram also
- * supports `"default"`/`"commands"`, which this bot never sets). Same private-chat-only caveat
- * as {@link InlineKeyboardButton.web_app}.
+ * `setChatMenuButton`'s `menu_button` payload: a `web_app` button (same private-chat-only caveat
+ * as {@link InlineKeyboardButton.web_app}) or the plain `commands` menu.
  */
-export interface MenuButton {
-  type: "web_app";
-  text: string;
-  web_app: { url: string };
-}
+export type MenuButton = { type: "web_app"; text: string; web_app: { url: string } } | { type: "commands" };
+
+/** `setMyCommands` scope: the bot-wide default, or one specific chat. */
+export type CommandScope = { type: "default" } | { type: "chat"; chat_id: number | string };
 
 export interface TelegramUpdate {
   update_id: number;
@@ -69,8 +67,8 @@ export interface TelegramApi {
   answerCallbackQuery(params: { callbackQueryId: string; text?: string; showAlert?: boolean; signal?: AbortSignal }): Promise<true>;
   getFile(params: { fileId: string; signal?: AbortSignal }): Promise<TelegramFile>;
   downloadFile(params: { filePath: string; maxBytes: number; signal?: AbortSignal }): Promise<Uint8Array>;
-  setMyCommands(params: { commands: BotCommand[]; signal?: AbortSignal }): Promise<true>;
-  setChatMenuButton(params: { menuButton: MenuButton; signal?: AbortSignal }): Promise<true>;
+  setMyCommands(params: { commands: BotCommand[]; scope?: CommandScope; signal?: AbortSignal }): Promise<true>;
+  setChatMenuButton(params: { menuButton: MenuButton; chatId?: number | string; signal?: AbortSignal }): Promise<true>;
 }
 
 /** Escapes the characters Telegram's `parse_mode: "HTML"` requires escaped outside of tags. */
@@ -195,12 +193,13 @@ export function createTelegramApi(opts: { token: string; fetch?: typeof fetch; t
       return bytes;
     },
 
-    setMyCommands({ commands, signal }) {
-      return callApi<true>("setMyCommands", { commands }, defaultTimeoutMs, signal);
+    setMyCommands({ commands, scope, signal }) {
+      return callApi<true>("setMyCommands", scope ? { commands, scope } : { commands }, defaultTimeoutMs, signal);
     },
 
-    setChatMenuButton({ menuButton, signal }) {
-      return callApi<true>("setChatMenuButton", { menu_button: menuButton }, defaultTimeoutMs, signal);
+    setChatMenuButton({ menuButton, chatId, signal }) {
+      const body = chatId === undefined ? { menu_button: menuButton } : { chat_id: chatId, menu_button: menuButton };
+      return callApi<true>("setChatMenuButton", body, defaultTimeoutMs, signal);
     }
   };
 }
