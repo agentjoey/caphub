@@ -4,6 +4,7 @@ import { rejectMatch } from "../entities/reject";
 import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, searchMemberItems, type MemberItem } from "../members/items";
 import { findMemberByTelegramId, registerPilot, type Member } from "../members/members";
 import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, recordReceiptChat, restoreDuplicateItem } from "../members/usage";
+import { TelegramError } from "./errors";
 import { handlePilotUpdate, type PilotBotDeps } from "./pilot-bot";
 import { PILOT_TEXT } from "./pilot-format";
 
@@ -434,6 +435,18 @@ describe("buttons", () => {
     expect(rejectMatch).toHaveBeenCalledWith(POOL, "mem_p1", "itm_x");
     expect(answers(calls)).toEqual([{ callbackQueryId: "cq1" }]);
     expect(calls[1]).toEqual({ method: "editMessageText", params: { chatId: CHAT_ID, messageId: 77, text: PILOT_TEXT.verifying } });
+    expect(recordTelegramReceipt).toHaveBeenCalledWith(POOL, "cap_9", { chatId: CHAT_ID, messageId: 77 });
+  });
+
+  it("a repeated not-this press whose edit is 'not modified' keeps that message and sends nothing new", async () => {
+    vi.mocked(getMemberItem).mockResolvedValue(ITEM);
+    vi.mocked(isCaptureObjectPurged).mockResolvedValue(false);
+    // rejectMatch returns the already-active run on a second press.
+    vi.mocked(rejectMatch).mockResolvedValue({ runId: "run_7" });
+    const { deps, api } = makeDeps();
+    api.editMessageText.mockRejectedValueOnce(new TelegramError(400, "Bad Request: message is not modified: specified new message content and reply markup are exactly the same"));
+    expect(await handlePilotUpdate(deps, callback("pn|itm_x"))).toEqual({ kind: "rejected", runId: "run_7" });
+    expect(api.sendMessage).not.toHaveBeenCalled();
     expect(recordTelegramReceipt).toHaveBeenCalledWith(POOL, "cap_9", { chatId: CHAT_ID, messageId: 77 });
   });
 

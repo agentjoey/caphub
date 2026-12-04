@@ -9,6 +9,7 @@ import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, 
 import type { ObjectStore } from "../storage/s3";
 import type { InlineKeyboardMarkup, TelegramApi } from "./api";
 import { downloadTelegramImage } from "./capture";
+import { isMessageNotModified } from "./notify-errors";
 import { formatPilotCard, formatPilotList, PILOT_TEXT, REGISTER_BUTTON_TEXT } from "./pilot-format";
 import { classifyPilotUpdate, encodePilotCallback, type PilotUpdate } from "./pilot-router";
 
@@ -75,6 +76,8 @@ async function editOrSend(deps: PilotBotDeps, update: Callback, text: string): P
     await deps.api.editMessageText({ chatId: update.chatId, messageId: update.messageId, text });
     return update.messageId;
   } catch (error) {
+    // Already showing `text` (e.g. a second 不是这个 press during the re-run): keep it, send nothing new.
+    if (isMessageNotModified(error)) return update.messageId;
     logOf(deps)({ msg: "pilot edit failed", chatId: update.chatId, error: errorMessage(error) });
     return send(deps, update, text);
   }
