@@ -214,6 +214,42 @@ export function summaryPointLabel(label: string): string {
 }
 
 /**
+ * The plain-language card shown to non-technical pilot users (A1-4, rulings R1/R2). Prompt
+ * targets are tighter than these caps (same headroom rationale as summaryPointSchema).
+ */
+export const publicCardSchema = z.object({
+  /** Prompt target <=40 chars. */
+  hook: z.string().min(1).max(60),
+  /** Prompt asks for exactly 3; the schema tolerates 2-4. */
+  does: z.array(z.object({ trigger: z.string().min(1).max(60), result: z.string().min(1).max(60) })).min(2).max(4),
+  /** One checkable fact each (prompt target <=45 chars). */
+  verified: z.array(z.string().min(1).max(90)).min(1).max(4),
+  good_for: z.array(z.string().min(1).max(60)).min(1).max(3),
+  not_for: z.array(z.string().min(1).max(60)).min(1).max(3),
+  /** ready = 装上即用, config = 要配置. */
+  setup: z.enum(["ready", "config"]),
+  cautions: z.array(z.string().min(1).max(60)).max(3).default([]),
+  /** `basis` is required: source = given in the original input/sources, inferred = the model's own inference. */
+  usage: z.array(z.object({
+    kind: z.enum(["install", "prompt", "step"]),
+    text: z.string().min(1).max(500),
+    basis: z.enum(["source", "inferred"])
+  })).max(6).default([])
+});
+export type PublicCard = z.infer<typeof publicCardSchema>;
+
+/** The shape persisted in `capabilities.public_card` / `entities.card.public_card`: the card plus the model's `ai_related` verdict. */
+export const storedPublicCardSchema = publicCardSchema.extend({ ai_related: z.boolean().optional() });
+export type StoredPublicCard = z.infer<typeof storedPublicCardSchema>;
+
+/** The only read path for stored public cards: bad or missing jsonb yields null instead of throwing. */
+export function parseStoredPublicCard(value: unknown): StoredPublicCard | null {
+  if (value === null || typeof value !== "object") return null;
+  const parsed = storedPublicCardSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
  * The bare object shape, without the cross-field superRefine below. Exported so
  * `cardSchemaFor` can `.extend()` a field (ZodObject supports this; the ZodEffects
  * produced by `.superRefine()` does not) and then re-apply the same cross-field rules.
@@ -267,14 +303,16 @@ export const cardObjectSchema = z.object({
    * source's own span in `capabilities.prompts` (spec 2026-09-22). Empty for images, whose
    * prompts come from the vision transcription instead.
    */
-  prompt_locators: z.array(z.object({ start: z.string().min(1).max(80), end: z.string().min(1).max(80) })).max(MAX_PROMPT_ITEMS_ACCEPTED).default([])
+  prompt_locators: z.array(z.object({ start: z.string().min(1).max(80), end: z.string().min(1).max(80) })).max(MAX_PROMPT_ITEMS_ACCEPTED).default([]),
+  /** Plain-language card for pilot users. Optional here so existing fixtures and seeds stay valid; cardSchemaFor/pilotCardSchemaFor require it. */
+  public_card: publicCardSchema.nullable().default(null),
+  /** Whether the content is about AI at all; defaults true here, required in the live schemas. */
+  ai_related: z.boolean().default(true)
 });
 
-export function refineCard<T extends {
-  type: CapabilityType; usage: "integrate" | "reference"; playbook: Playbook;
-  overlap: { relation: OverlapRelation; target: string | null };
-}>(
-  card: T,
+/** type/usage/playbook coherence, shared by the owner card and the pilot card. */
+export function refinePlaybook(
+  card: { type: CapabilityType; usage: "integrate" | "reference"; playbook: Playbook },
   ctx: z.RefinementCtx
 ): void {
   if (card.type === "experience" && card.playbook.kind !== "experience") {
@@ -291,6 +329,16 @@ export function refineCard<T extends {
       ctx.addIssue({ code: "custom", path: ["playbook"], message: "reference usage requires reference playbook" });
     }
   }
+}
+
+export function refineCard<T extends {
+  type: CapabilityType; usage: "integrate" | "reference"; playbook: Playbook;
+  overlap: { relation: OverlapRelation; target: string | null };
+}>(
+  card: T,
+  ctx: z.RefinementCtx
+): void {
+  refinePlaybook(card, ctx);
   if (card.overlap.relation === "none" && card.overlap.target !== null) {
     ctx.addIssue({ code: "custom", path: ["overlap", "target"], message: "relation 'none' requires target to be null" });
   }
@@ -300,7 +348,13 @@ export function refineCard<T extends {
 }
 
 export const cardSchema = cardObjectSchema.superRefine(refineCard);
-export type Card = z.infer<typeof cardSchema>;
+type ParsedCard = z.infer<typeof cardSchema>;
+/**
+ * A parsed card. `public_card` / `ai_related` are optional on the type (always present after
+ * parsing, but the schema defaults them) so hand-built cards -- fixtures, demo seed -- need not
+ * spell them out; readers treat absence as `null` / `true`.
+ */
+export type Card = Omit<ParsedCard, "public_card" | "ai_related"> & Partial<Pick<ParsedCard, "public_card" | "ai_related">>;
 
 /** `{ score, score_reason, source_facts }` alone, for the score backfill script's per-card call. */
 export const scoreResultSchema = cardObjectSchema.pick({ score: true, score_reason: true, source_facts: true });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { cardObjectSchema, cardSchema, deepAnalysisSchema, deepFactsSchema, deepPlanSchema, extractionSchema, finalizeSourceFacts, isValidTag, MAX_PROMPT_ITEMS_ACCEPTED, playbookSchema, scoreResultSchema, videoExtractionSchema } from "./card";
+import { parseStoredPublicCard, publicCardSchema, cardObjectSchema, cardSchema, deepAnalysisSchema, deepFactsSchema, deepPlanSchema, extractionSchema, finalizeSourceFacts, isValidTag, MAX_PROMPT_ITEMS_ACCEPTED, playbookSchema, scoreResultSchema, videoExtractionSchema } from "./card";
 
 const valid = {
   title: "用 Playwright 生成 axe 可访问性报告", type: "skill", summary: "一段摘要",
@@ -16,6 +16,55 @@ const valid = {
   score: 4, score_reason: "有仓库和安装命令，可复现性高", source_facts: {},
   overlap: { relation: "none", target: null, reason: "" }, open_questions: [], prompt_locators: []
 };
+
+const publicCard = {
+  hook: "让 AI 自动帮你检查网页的无障碍问题",
+  does: [
+    { trigger: "你说“检查这个页面”", result: "它跑一遍无障碍检查" },
+    { trigger: "你说“列出问题”", result: "它给出带位置的问题清单" },
+    { trigger: "你说“生成报告”", result: "它输出一份可分享的报告" }
+  ],
+  verified: ["官方仓库在 GitHub，近期仍有更新"],
+  good_for: ["已有自动化测试的网站"], not_for: ["想完全替代人工检查的人"],
+  setup: "config", cautions: ["需要先装 Node.js"],
+  usage: [{ kind: "install", text: "npm i -D @axe-core/playwright", basis: "source" }]
+};
+
+describe("publicCardSchema", () => {
+  it("accepts a full sample and defaults cautions/usage", () => {
+    expect(publicCardSchema.parse(publicCard)).toEqual(publicCard);
+    const { cautions: _c, usage: _u, ...rest } = publicCard;
+    expect(publicCardSchema.parse(rest)).toMatchObject({ cautions: [], usage: [] });
+  });
+  it("rejects a usage item without basis", () => {
+    expect(() => publicCardSchema.parse({ ...publicCard, usage: [{ kind: "install", text: "npm i x" }] })).toThrow();
+  });
+  it("rejects a setup value outside the enum", () => {
+    expect(() => publicCardSchema.parse({ ...publicCard, setup: "easy" })).toThrow();
+  });
+  it("rejects does with fewer than 2 items", () => {
+    expect(() => publicCardSchema.parse({ ...publicCard, does: [publicCard.does[0]] })).toThrow();
+  });
+});
+
+describe("cardSchema public_card / ai_related defaults", () => {
+  it("fills public_card null and ai_related true when absent", () => {
+    expect(cardSchema.parse(valid)).toMatchObject({ public_card: null, ai_related: true });
+  });
+});
+
+describe("parseStoredPublicCard", () => {
+  it("returns null for null, undefined, non-objects, {} and malformed data", () => {
+    expect(parseStoredPublicCard(null)).toBeNull();
+    expect(parseStoredPublicCard(undefined)).toBeNull();
+    expect(parseStoredPublicCard("x")).toBeNull();
+    expect(parseStoredPublicCard({})).toBeNull();
+    expect(parseStoredPublicCard({ hook: 1 })).toBeNull();
+  });
+  it("returns the card, with ai_related, for a full sample", () => {
+    expect(parseStoredPublicCard({ ...publicCard, ai_related: true })).toEqual({ ...publicCard, ai_related: true });
+  });
+});
 
 describe("isValidTag", () => {
   it("accepts valid lowercase alphanumeric tags", () => {
@@ -49,7 +98,7 @@ describe("isValidTag", () => {
 });
 
 describe("cardSchema", () => {
-  it("accepts a valid card", () => { expect(cardSchema.parse(valid)).toEqual(valid); });
+  it("accepts a valid card", () => { expect(cardSchema.parse(valid)).toEqual({ ...valid, public_card: null, ai_related: true }); });
   it("lowercases tags and rejects >6", () => {
     expect(cardSchema.parse({ ...valid, tags: ["Testing"] }).tags).toEqual(["testing"]);
     expect(() => cardSchema.parse({ ...valid, tags: ["a","b","c","d","e","f","g"] })).toThrow();

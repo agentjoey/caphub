@@ -2,12 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 import { ProviderError, type ProviderErrorCode } from "../providers/errors";
 import { createPipelineDeps, runPipeline, type PipelineDeps } from "./pipeline";
 
+const publicCard = {
+  hook: "一句话说明", does: [{ trigger: "你说 A", result: "它做 B" }, { trigger: "你说 C", result: "它做 D" }, { trigger: "你说 E", result: "它做 F" }],
+  verified: ["官方仓库在 GitHub"], good_for: ["新手"], not_for: ["专家"], setup: "ready", cautions: [], usage: []
+};
 const card = {
   title: "t", type: "skill", summary: "s",
   summary_points: [{ label: "l1", text: "t1" }, { label: "l2", text: "t2" }, { label: "l3", text: "t3" }],
   signals: ["a", "b"], suggested_verdict: "keep", suggested_reason: "r",
   confidence: 0.9, usage: "integrate", playbook: { kind: "integrate", install: [], repo: null }, tags: ["x"], source_url: null,
-  scenarios: ["coding"], score: 4, score_reason: "r", source_facts: {}, overlap: { relation: "none", target: null, reason: "" }
+  scenarios: ["coding"], score: 4, score_reason: "r", source_facts: {}, overlap: { relation: "none", target: null, reason: "" },
+  public_card: publicCard, ai_related: true
 };
 const humanReferenceCard = { ...card, usage: "reference", playbook: { kind: "reference", points: ["how to assess"] } };
 const pendingCard = { ...card, confidence: 0.5 };

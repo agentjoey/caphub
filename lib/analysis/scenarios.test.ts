@@ -1,7 +1,20 @@
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { cardSchemaFor, loadScenarios, scenariosPromptList, scenariosResultSchemaFor, type Scenario } from "./scenarios";
+import { cardSchemaFor, pilotCardSchemaFor, loadScenarios, scenariosPromptList, scenariosResultSchemaFor, type Scenario } from "./scenarios";
+
+const publicCard = {
+  hook: "让 AI 自动帮你检查网页的无障碍问题",
+  does: [
+    { trigger: "你说“检查这个页面”", result: "它跑一遍无障碍检查" },
+    { trigger: "你说“列出问题”", result: "它给出带位置的问题清单" },
+    { trigger: "你说“生成报告”", result: "它输出一份可分享的报告" }
+  ],
+  verified: ["官方仓库在 GitHub，近期仍有更新"],
+  good_for: ["已有自动化测试的网站"], not_for: ["想完全替代人工检查的人"],
+  setup: "config", cautions: ["需要先装 Node.js"],
+  usage: [{ kind: "install", text: "npm i -D @axe-core/playwright", basis: "source" }]
+};
 
 const valid = {
   title: "用 Playwright 生成 axe 可访问性报告", type: "skill", summary: "一段摘要",
@@ -10,7 +23,8 @@ const valid = {
   suggested_verdict: "keep", suggested_reason: "有可执行命令", confidence: 0.9,
   usage: "integrate", playbook: { kind: "integrate", install: ["npm i -D @axe-core/playwright"], repo: null },
   tags: ["testing", "accessibility"], source_url: null,
-  score: 4, score_reason: "有仓库和安装命令，可复现性高"
+  score: 4, score_reason: "有仓库和安装命令，可复现性高",
+  public_card: publicCard, ai_related: true
 };
 
 describe("loadScenarios", () => {
@@ -69,6 +83,16 @@ describe("cardSchemaFor", () => {
     const schema = cardSchemaFor(slugs);
     const jsonSchema = z.toJSONSchema(schema) as { properties?: Record<string, unknown> };
     expect(jsonSchema.properties?.scenarios).toMatchObject({ type: "array", minItems: 1, maxItems: 3 });
+  });
+
+  it("requires public_card and ai_related", () => {
+    const schema = cardSchemaFor(slugs);
+    const { public_card: _p, ...noCard } = valid;
+    const { ai_related: _a, ...noFlag } = valid;
+    expect(() => schema.parse({ ...noCard, scenarios: ["coding"] })).toThrow();
+    expect(() => schema.parse({ ...noFlag, scenarios: ["coding"] })).toThrow();
+    expect(() => schema.parse({ ...valid, public_card: null, scenarios: ["coding"] })).toThrow();
+    expect(schema.parse({ ...valid, scenarios: ["coding"] }).ai_related).toBe(true);
   });
 
   it("throws when given an empty slug list", () => {
@@ -178,5 +202,47 @@ describe("scenariosResultSchemaFor", () => {
     expect(schema.parse({ scenarios: ["coding", "coding"] })).toEqual({ scenarios: ["coding"] });
     expect(() => schema.parse({ scenarios: [] })).toThrow();
     expect(() => schema.parse({ scenarios: ["nope"] })).toThrow();
+  });
+});
+
+describe("pilotCardSchemaFor", () => {
+  const slugs = ["coding", "writing"];
+  const pilotOutput = {
+    title: valid.title, type: "skill", summary: valid.summary, summary_points: valid.summary_points,
+    usage: "integrate", playbook: valid.playbook, tags: valid.tags, source_url: null, scenarios: ["coding"],
+    public_card: publicCard, ai_related: false
+  };
+
+  it("accepts pilot fields plus public_card and ai_related, without owner-only fields", () => {
+    const out = pilotCardSchemaFor(slugs).parse(pilotOutput);
+    expect(out).toMatchObject({ ai_related: false, scenarios: ["coding"], open_questions: [], prompt_locators: [] });
+    expect(out).not.toHaveProperty("score");
+    expect(out).not.toHaveProperty("overlap");
+    expect(out).not.toHaveProperty("confidence");
+  });
+
+  it("requires public_card and ai_related, and narrows scenarios to the slugs", () => {
+    const schema = pilotCardSchemaFor(slugs);
+    const { public_card: _p, ...noCard } = pilotOutput;
+    const { ai_related: _a, ...noFlag } = pilotOutput;
+    expect(() => schema.parse(noCard)).toThrow();
+    expect(() => schema.parse(noFlag)).toThrow();
+    expect(() => schema.parse({ ...pilotOutput, public_card: null })).toThrow();
+    expect(() => schema.parse({ ...pilotOutput, scenarios: ["nope"] })).toThrow();
+  });
+
+  it("still rejects type=experience with an integrate playbook", () => {
+    expect(() => pilotCardSchemaFor(slugs).parse({ ...pilotOutput, type: "experience" })).toThrow(/experience/);
+  });
+
+  it("throws on an empty slug list", () => {
+    expect(() => pilotCardSchemaFor([])).toThrow();
+  });
+});
+
+describe("JSON Schema representability", () => {
+  it("renders cardSchemaFor and pilotCardSchemaFor", () => {
+    expect(() => z.toJSONSchema(cardSchemaFor(["coding"]))).not.toThrow();
+    expect(() => z.toJSONSchema(pilotCardSchemaFor(["coding"]))).not.toThrow();
   });
 });
