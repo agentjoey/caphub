@@ -19,9 +19,38 @@ export type EntityContent = {
 const json = (v: unknown) => (v === null || v === undefined ? null : jsonStringifyStripNul(v));
 
 /**
- * Creates a shared entity plus its anchors. Entities deliberately carry no verdict, review,
- * score, overlap, deep analysis, tags, serial or screenshot key: those stay on the owner's card.
- * Anchors that already belong to another entity are left alone (ON CONFLICT DO NOTHING).
+ * SQL condition: the entity whose id is `idExpr` is live, i.e. it has a live owner card with
+ * verdict 'keep' or a live member item. Discarded / pending / deleted owner cards and deleted
+ * member items do not count, so such an entity is never matched and its anchors can be taken over.
+ */
+export function liveEntitySql(idExpr: string): string {
+  return `(
+  EXISTS (SELECT 1 FROM caphub_v2.capabilities lc
+           WHERE lc.entity_id = ${idExpr} AND lc.deleted_at IS NULL AND lc.verdict = 'keep')
+  OR EXISTS (SELECT 1 FROM caphub_v2.member_items lm WHERE lm.entity_id = ${idExpr} AND lm.deleted_at IS NULL)
+)`;
+}
+
+/**
+ * Points each anchor at `entityId`. A new anchor is inserted; an anchor held by a non-live entity
+ * moves over (so it is not lost when that entity is purged); an anchor held by a live entity is
+ * left alone.
+ */
+export async function attachAnchors(db: Queryable, entityId: string, anchors: string[]): Promise<void> {
+  for (const anchor of new Set(anchors)) {
+    await db.query(
+      `INSERT INTO caphub_v2.entity_anchors AS a (anchor, entity_id) VALUES ($1, $2)
+       ON CONFLICT (anchor) DO UPDATE SET entity_id = excluded.entity_id
+       WHERE NOT ${liveEntitySql("a.entity_id")}`,
+      [anchor, entityId]
+    );
+  }
+}
+
+/**
+ * Creates a shared entity plus its anchors (via `attachAnchors`). Entities deliberately carry no
+ * verdict, review, score, overlap, deep analysis, tags, serial or screenshot key: those stay on
+ * the owner's card.
  */
 export async function createEntity(
   client: Queryable, content: EntityContent, anchors: string[], embedding: number[] | null
@@ -39,12 +68,7 @@ export async function createEntity(
       embedding ? `[${embedding.join(",")}]` : null
     ]
   );
-  for (const anchor of anchors) {
-    await client.query(
-      "INSERT INTO caphub_v2.entity_anchors (anchor, entity_id) VALUES ($1, $2) ON CONFLICT (anchor) DO NOTHING",
-      [anchor, id]
-    );
-  }
+  await attachAnchors(client, id, anchors);
   return id;
 }
 

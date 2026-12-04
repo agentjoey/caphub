@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { linkOwnerCards, scrubDeep, syncEntityFromOwnerCard } from "./link-owner";
+import { liveEntitySql } from "./entities";
+import { linkOwnerCards, syncEntityFromOwnerCard } from "./link-owner";
 
 const vec = `[${Array(768).fill(0.1).join(",")}]`;
 const card = (over: Record<string, unknown> = {}) => ({
@@ -33,8 +34,18 @@ describe("linkOwnerCards", () => {
     expect(inserted(calls)).toBeUndefined();
     expect(calls.some((c) => c.text.includes("<=> $1::vector"))).toBe(false);
     expect(calls.find((c) => c.text.startsWith("UPDATE caphub_v2.capabilities SET entity_id"))?.values).toEqual(["cab_1", "ent_a"]);
-    expect(calls.some((c) => c.text.includes("INSERT INTO caphub_v2.entity_anchors"))).toBe(true);
+    const anchorWrites = calls.filter((c) => c.text.includes("INSERT INTO caphub_v2.entity_anchors"));
+    expect(anchorWrites.map((c) => c.values)).toEqual([["github:o/r", "ent_a"]]);
+    // Taken over from a non-live entity, never from a live one.
+    expect(anchorWrites[0].text).toContain("WHERE NOT " + liveEntitySql("a.entity_id"));
     expect(calls.map((c) => c.text)).toContain("COMMIT");
+  });
+
+  it("selects unlinked cards of every verdict (liveness, not linking, depends on 'keep')", async () => {
+    const { db, calls } = fakeDb([]);
+    expect(await linkOwnerCards(db, { docThreshold: 0.96, limit: 20 })).toBe(0);
+    expect(calls[0].text).toContain("entity_id IS NULL AND embedding IS NOT NULL AND deleted_at IS NULL");
+    expect(calls[0].text).not.toContain("verdict");
   });
 
   it("links on a 0.97 vector match", async () => {
@@ -48,8 +59,9 @@ describe("linkOwnerCards", () => {
     const { db, calls } = fakeDb([card()], { vectorHit: { id: "ent_v", score: 0.95 } });
     expect(await linkOwnerCards(db, { docThreshold: 0.96, limit: 20 })).toBe(1);
     const ins = inserted(calls)!;
-    const text = JSON.stringify(ins.values);
-    expect(text).not.toMatch(/[A-Z]{3}-\d{4}/);
+    // Model-written fields are scrubbed; verbatim prompts (values[7]) are kept as submitted.
+    expect(JSON.stringify(ins.values.filter((_, i) => i !== 7))).not.toMatch(/[A-Z]{3}-\d{4}/);
+    expect(ins.values[7]).toBe(JSON.stringify(["用 SKL-0003 做"]));
     expect(ins.values[1]).toBe("工具 A");
     expect(ins.values[4]).toBe("与 重叠");
     expect(calls.some((c) => c.text.includes("SELECT embedding FROM caphub_v2.capabilities WHERE id = $2"))).toBe(true);
@@ -82,7 +94,8 @@ describe("syncEntityFromOwnerCard", () => {
     expect(await syncEntityFromOwnerCard(db, "ent_1", "cab_1")).toBe(true);
     const upd = calls.find((c) => c.text.includes("UPDATE caphub_v2.entities"))!;
     expect(upd.values[1]).toBe("工具 A");
-    expect(JSON.stringify(upd.values)).not.toMatch(/[A-Z]{3}-\d{4}/);
+    expect(JSON.stringify(upd.values.filter((_, i) => i !== 6))).not.toMatch(/[A-Z]{3}-\d{4}/);
+    expect(upd.values[6]).toBe(JSON.stringify(["用 SKL-0003 做"]));
   });
 
   it("does nothing when another card is the newest keep card", async () => {
@@ -93,8 +106,3 @@ describe("syncEntityFromOwnerCard", () => {
   });
 });
 
-describe("scrubDeep", () => {
-  it("scrubs nested strings only", () => {
-    expect(scrubDeep({ a: ["x SKL-0001", { b: "y（TOL-0002）" }], n: 3, z: null })).toEqual({ a: ["x", { b: "y" }], n: 3, z: null });
-  });
-});

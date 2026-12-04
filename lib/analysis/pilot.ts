@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { anchorsFromFacts } from "../entities/anchors";
 import { createEntity, type EntityContent } from "../entities/entities";
-import { anchorsFromText, matchAnchors, matchExact, matchVector, recordVerification, scrubOwnerRefs } from "../entities/match";
+import { anchorsFromText, matchAnchors, matchExact, matchVector, recordVerification, scrubDeep, scrubOwnerRefs } from "../entities/match";
 import { saveMemberItem, type MatchMethod, type MemberItem } from "../members/items";
 import { withLeaseTransaction, type Lease } from "../queue/runs";
 import { jsonStringifyStripNul } from "../text/sanitize";
@@ -33,20 +33,30 @@ export interface PilotResult { entityId: string; itemId: string; method: MatchMe
 
 interface Hit { entityId: string; method: MatchMethod; score: number | null }
 
-/** Applies `scrubOwnerRefs` to every string inside a JSON-like value. */
-function scrubDeep<T>(value: T): T {
-  if (typeof value === "string") return scrubOwnerRefs(value) as T;
-  if (Array.isArray(value)) return value.map(scrubDeep) as T;
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubDeep(v)])) as T;
-  }
-  return value;
+const anchorsOf = (texts: Array<string | null | undefined>) => texts.flatMap((t) => (t ? anchorsFromText(t) : []));
+
+/**
+ * Matching anchors: capture url and text, then the extraction's source hints. Anchors in the
+ * screenshot's visible text count only when it holds exactly one (a list of links, e.g. an
+ * awesome-list or a thread, says nothing about which one the capture is about).
+ */
+function identifyAnchors(capture: CaptureRow, extraction: Extraction | null): string[] {
+  const visible = anchorsOf([extraction?.visible_text]);
+  return [...new Set([
+    ...anchorsOf([capture.url, capture.text, ...(extraction?.source_hints ?? [])]),
+    ...(visible.length === 1 ? visible : [])
+  ])];
 }
 
-/** Identification anchors: capture url and text, then the extraction's source hints and visible text. */
-function identifyAnchors(capture: CaptureRow, extraction: Extraction | null): string[] {
-  const texts = [capture.url ?? "", capture.text ?? "", ...(extraction?.source_hints ?? []), extraction?.visible_text ?? ""];
-  return [...new Set(texts.flatMap((t) => anchorsFromText(t)))];
+/**
+ * Anchors a new entity registers: the capture url, the extraction's source hints and the card's
+ * own source facts. Never free text or visible text, which can name many unrelated things.
+ */
+function newEntityAnchors(capture: CaptureRow, extraction: Extraction | null, card: { source_facts: SourceFacts; source_url: string | null }): string[] {
+  return [...new Set([
+    ...anchorsOf([capture.url, ...(extraction?.source_hints ?? [])]),
+    ...anchorsFromFacts({ sourceFacts: card.source_facts, sourceUrl: card.source_url })
+  ])];
 }
 
 /**
@@ -61,7 +71,17 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   const run = (await deps.pool.query<{ force_new: boolean; reject_entity_id: string | null }>(
     "SELECT force_new, reject_entity_id FROM caphub_v2.analysis_runs WHERE id = $1", [lease.runId])).rows[0];
   const forceNew = run?.force_new === true;
-  const rejectEntityId = run?.reject_entity_id ?? null;
+  // A forced re-run skips every entity this member has rejected for this capture, not just the last.
+  let excludeEntityIds: string[] = [];
+  if (forceNew) {
+    const { rows } = await deps.pool.query<{ rejected_entity_id: string }>(
+      "SELECT rejected_entity_id FROM caphub_v2.entity_mismatches WHERE capture_id = $1 AND member_id = $2",
+      [lease.captureId, capture.member_id]
+    );
+    excludeEntityIds = [...new Set([
+      ...rows.map((r) => r.rejected_entity_id), ...(run?.reject_entity_id ? [run.reject_entity_id] : [])
+    ])];
+  }
 
   let hit: Hit | null = null;
   if (!forceNew) {
@@ -75,7 +95,6 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   let budget: RunBudget | null = null;
   let extraction: Extraction | null = null;
   let extracted = false;
-  let anchors: string[] = [];
   if (!hit) {
     if (capture.kind === "image") {
       material = await loadMaterial(deps, capture, signal);
@@ -83,8 +102,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
       ({ material, extraction } = await extractMaterial(deps, lease.runId, material, budget, signal));
       extracted = true;
     }
-    anchors = identifyAnchors(capture, extraction);
-    const entityId = await matchAnchors(deps.pool, anchors, { excludeEntityId: rejectEntityId });
+    const entityId = await matchAnchors(deps.pool, identifyAnchors(capture, extraction), { excludeEntityIds });
     if (entityId) hit = { entityId, method: "anchor", score: null };
   }
 
@@ -98,7 +116,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
         console.warn(`pilot: query embedding threw, skipping vector match (${error instanceof Error ? error.message : String(error)})`);
       }
       if (embedding) {
-        const v = await matchVector(deps.pool, embedding, deps.queryThreshold, { excludeEntityId: rejectEntityId });
+        const v = await matchVector(deps.pool, embedding, deps.queryThreshold, { excludeEntityIds });
         if (v) hit = { entityId: v.entityId, method: "vector", score: v.score };
       }
     }
@@ -129,7 +147,11 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     const found = hit;
     const item = await withLeaseTransaction(deps.pool, lease, signal, (db) => attach(db, found.entityId, found.method, found.score));
     console.log(JSON.stringify({ runId: lease.runId, step: "match", method: found.method, entityId: found.entityId }));
-    await refreshSourceFacts(deps, lease.runId, found.entityId, signal);
+    // R5, fire-and-forget: the reply never waits for the refresh (it has its own timeout and
+    // writes through the pool, not the lease).
+    void refreshSourceFacts(deps, lease.runId, found.entityId, signal).catch((error: unknown) => {
+      console.warn(JSON.stringify({ runId: lease.runId, entityId: found.entityId, factsRefreshFailed: error instanceof Error ? error.message : String(error) }));
+    });
     return { entityId: found.entityId, itemId: item.id, method: found.method };
   }
 
@@ -153,9 +175,9 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     summaryPoints: scrubDeep(card.summary_points), playbook: scrubDeep(card.playbook),
     // Verbatim prompts come from the submission itself, never from the model.
     prompts: found.prompts,
-    sourceUrl: card.source_url, sourceFacts: card.source_facts
+    sourceUrl: card.source_url, sourceFacts: scrubDeep(card.source_facts)
   };
-  const entityAnchors = [...new Set([...anchors, ...anchorsFromFacts({ sourceFacts: card.source_facts, sourceUrl: card.source_url })])];
+  const entityAnchors = newEntityAnchors(capture, extraction, card);
   const chosen = scenarios.filter((s) => card.scenarios.includes(s.slug));
   const text = embeddingText({
     title: content.title, summary: content.summary ?? "", summaryPoints: scrubDeep(card.summary_points), tags: card.tags,
@@ -183,8 +205,8 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
 
 /**
  * R5: refreshes a hit entity's source facts from its canonical source when they are missing or
- * older than FACTS_REFRESH_AFTER_DAYS. No model call; runs after the match has committed, is cut
- * off after FACTS_REFRESH_TIMEOUT_MS, and any failure is only logged.
+ * older than FACTS_REFRESH_AFTER_DAYS. No model call; started after the match has committed and
+ * not awaited by the run, cut off after FACTS_REFRESH_TIMEOUT_MS, and any failure is only logged.
  */
 async function refreshSourceFacts(deps: PilotDeps, runId: string, entityId: string, signal: AbortSignal): Promise<void> {
   const t = withTimeout(signal, FACTS_REFRESH_TIMEOUT_MS);

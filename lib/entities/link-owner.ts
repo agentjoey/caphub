@@ -1,8 +1,8 @@
 import type { Pool } from "pg";
 import { OWNER_MEMBER_ID } from "../members/members";
 import { anchorsFromFacts } from "./anchors";
-import { createEntity, linkCapabilityToEntity } from "./entities";
-import { matchAnchors, matchVector, recordVerification, scrubOwnerRefs } from "./match";
+import { attachAnchors, createEntity, linkCapabilityToEntity } from "./entities";
+import { matchAnchors, matchVector, recordVerification, scrubDeep, scrubOwnerRefs } from "./match";
 
 export type LinkOwnerDb = Pick<Pool, "connect" | "query">;
 
@@ -14,23 +14,14 @@ type CardRow = {
 
 const CARD_COLUMNS = `id, title, type, summary, summary_points, playbook, prompts, source_url, source_facts, capture_id`;
 
-/** Applies `scrubOwnerRefs` to every string inside a JSON-like value, including nested ones. */
-export function scrubDeep<T>(value: T): T {
-  if (typeof value === "string") return scrubOwnerRefs(value) as T;
-  if (Array.isArray(value)) return value.map((v) => scrubDeep(v)) as T;
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubDeep(v)])) as T;
-  }
-  return value;
-}
-
+// Model-written fields are scrubbed of owner serials; verbatim prompts are kept as submitted.
 const scrubbedContent = (c: CardRow) => ({
   title: scrubOwnerRefs(c.title),
   type: c.type,
   summary: c.summary === null ? null : scrubOwnerRefs(c.summary),
   summaryPoints: scrubDeep(c.summary_points),
   playbook: scrubDeep(c.playbook),
-  prompts: scrubDeep(c.prompts),
+  prompts: c.prompts,
   sourceUrl: c.source_url,
   sourceFacts: scrubDeep(c.source_facts)
 });
@@ -68,12 +59,7 @@ export async function linkOwnerCards(
         entityId = hit?.entityId ?? null;
       }
       if (entityId) {
-        for (const anchor of anchors) {
-          await client.query(
-            "INSERT INTO caphub_v2.entity_anchors (anchor, entity_id) VALUES ($1, $2) ON CONFLICT (anchor) DO NOTHING",
-            [anchor, entityId]
-          );
-        }
+        await attachAnchors(client, entityId, anchors);
       } else {
         entityId = await createEntity(client, scrubbedContent(card), anchors, null);
         await client.query(

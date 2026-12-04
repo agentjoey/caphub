@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { loadConfig } from "../lib/config";
 import { createPool } from "../lib/db/pool";
 import { anchorsFromFacts } from "../lib/entities/anchors";
-import { createEntity, findEntityByAnchors, groupForBackfill, linkCapabilityToEntity } from "../lib/entities/entities";
+import { attachAnchors, createEntity, findEntityByAnchors, groupForBackfill, linkCapabilityToEntity } from "../lib/entities/entities";
 
 type Row = {
   id: string; title: string; type: string; summary: string | null; summary_points: unknown; playbook: unknown;
@@ -54,8 +54,7 @@ export async function runBackfill(
     try {
       await client.query("BEGIN");
       // Reuse an existing entity when a superseded_by target is already linked, or an anchor is
-      // already taken; only otherwise create one. Otherwise ON CONFLICT would leave an anchorless
-      // duplicate entity.
+      // already taken; only otherwise create one, so no duplicate entity is made for a group.
       const targets = members.map((m) => m.superseded_by).filter((t): t is string => t !== null);
       let entityId: string | null = null;
       if (targets.length > 0) {
@@ -67,12 +66,7 @@ export async function runBackfill(
       }
       entityId ??= await findEntityByAnchors(client, anchors);
       if (entityId) {
-        for (const anchor of anchors) {
-          await client.query(
-            "INSERT INTO caphub_v2.entity_anchors (anchor, entity_id) VALUES ($1, $2) ON CONFLICT (anchor) DO NOTHING",
-            [anchor, entityId]
-          );
-        }
+        await attachAnchors(client, entityId, anchors);
       } else {
         entityId = await createEntity(client, {
           title: newest.title, type: newest.type, summary: newest.summary, summaryPoints: newest.summary_points,

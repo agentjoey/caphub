@@ -1,47 +1,51 @@
 import type { Pool, PoolClient } from "pg";
 import { toVectorLiteral } from "../analysis/embedding";
+import { SERIAL_PREFIXES } from "../library/serial";
 import { isSpecificAnchor, normalizeAnchorUrl } from "./anchors";
+import { liveEntitySql } from "./entities";
 
 type Queryable = Pick<Pool | PoolClient, "query">;
 
 /**
- * Condition on entity alias `e`: the entity still has a live owner card or a live member item.
- * Orphans (every card deleted, no collections) must never be matched.
+ * Condition on entity alias `e`: the entity is live (see `liveEntitySql`). Orphans and entities
+ * backed only by discarded / pending / deleted owner cards must never be matched.
  */
-export const LIVE_ENTITY_SQL = `(
-  EXISTS (SELECT 1 FROM caphub_v2.capabilities lc WHERE lc.entity_id = e.id AND lc.deleted_at IS NULL)
-  OR EXISTS (SELECT 1 FROM caphub_v2.member_items lm WHERE lm.entity_id = e.id AND lm.deleted_at IS NULL)
-)`;
+export const LIVE_ENTITY_SQL = liveEntitySql("e.id");
+
+/** Entities to skip when matching; an empty list skips nothing. */
+export type MatchOptions = { excludeEntityIds?: string[] };
 
 /**
- * Entity already attached to another capture with the same dedupe_key, across all members.
- * The link comes from an owner card (capabilities.entity_id) or a live member item.
+ * Live entity already attached to another capture with the same dedupe_key, across all members:
+ * through that capture's undeleted owner card or a live member item. Oldest capture first.
  */
 export async function matchExact(
   db: Queryable, input: { dedupeKey: string; captureId: string }
 ): Promise<string | null> {
   const { rows } = await db.query<{ entity_id: string }>(
-    `SELECT e.id AS entity_id
-       FROM caphub_v2.captures c
-       JOIN caphub_v2.entities e ON TRUE
-      WHERE c.dedupe_key = $1 AND c.id <> $2
-        AND (
-          EXISTS (SELECT 1 FROM caphub_v2.capabilities k
-                   WHERE k.capture_id = c.id AND k.entity_id = e.id AND k.deleted_at IS NULL)
-          OR EXISTS (SELECT 1 FROM caphub_v2.member_items m
-                      WHERE m.capture_id = c.id AND m.entity_id = e.id AND m.deleted_at IS NULL)
-        )
-        AND ${LIVE_ENTITY_SQL}
-      ORDER BY c.created_at ASC
+    `SELECT cand.entity_id
+       FROM (
+         SELECT k.entity_id, c.created_at
+           FROM caphub_v2.captures c
+           JOIN caphub_v2.capabilities k ON k.capture_id = c.id AND k.deleted_at IS NULL
+          WHERE c.dedupe_key = $1 AND c.id <> $2 AND k.entity_id IS NOT NULL
+         UNION ALL
+         SELECT m.entity_id, c.created_at
+           FROM caphub_v2.captures c
+           JOIN caphub_v2.member_items m ON m.capture_id = c.id AND m.deleted_at IS NULL
+          WHERE c.dedupe_key = $1 AND c.id <> $2
+       ) cand
+      WHERE ${liveEntitySql("cand.entity_id")}
+      ORDER BY cand.created_at ASC
       LIMIT 1`,
     [input.dedupeKey, input.captureId]
   );
   return rows[0]?.entity_id ?? null;
 }
 
-/** First live-entity hit in the order of the given anchors, skipping `excludeEntityId`. */
+/** First live-entity hit in the order of the given anchors, skipping `excludeEntityIds`. */
 export async function matchAnchors(
-  db: Queryable, anchors: string[], opts: { excludeEntityId?: string | null } = {}
+  db: Queryable, anchors: string[], opts: MatchOptions = {}
 ): Promise<string | null> {
   if (anchors.length === 0) return null;
   const { rows } = await db.query<{ anchor: string; entity_id: string }>(
@@ -49,9 +53,9 @@ export async function matchAnchors(
        FROM caphub_v2.entity_anchors a
        JOIN caphub_v2.entities e ON e.id = a.entity_id
       WHERE a.anchor = ANY($1)
-        AND ($2::text IS NULL OR a.entity_id <> $2)
+        AND a.entity_id <> ALL($2::text[])
         AND ${LIVE_ENTITY_SQL}`,
-    [anchors, opts.excludeEntityId ?? null]
+    [anchors, opts.excludeEntityIds ?? []]
   );
   const byAnchor = new Map(rows.map((r) => [r.anchor, r.entity_id]));
   for (const a of anchors) {
@@ -61,19 +65,22 @@ export async function matchAnchors(
   return null;
 }
 
-/** Nearest live entity by cosine similarity; null when the best score is below `threshold`. */
+/**
+ * Nearest live entity by cosine similarity, skipping `excludeEntityIds`; null when the best
+ * score is below `threshold`.
+ */
 export async function matchVector(
-  db: Queryable, embedding: number[], threshold: number, opts: { excludeEntityId?: string | null } = {}
+  db: Queryable, embedding: number[], threshold: number, opts: MatchOptions = {}
 ): Promise<{ entityId: string; score: number } | null> {
   const { rows } = await db.query<{ id: string; score: number | string }>(
     `SELECT e.id, 1 - (e.embedding <=> $1::vector) AS score
        FROM caphub_v2.entities e
       WHERE e.embedding IS NOT NULL
-        AND ($2::text IS NULL OR e.id <> $2)
+        AND e.id <> ALL($2::text[])
         AND ${LIVE_ENTITY_SQL}
       ORDER BY e.embedding <=> $1::vector
       LIMIT 1`,
-    [toVectorLiteral(embedding), opts.excludeEntityId ?? null]
+    [toVectorLiteral(embedding), opts.excludeEntityIds ?? []]
   );
   const top = rows[0];
   if (!top) return null;
@@ -133,13 +140,30 @@ export async function weeklyVerifiers(
   }));
 }
 
+// An owner serial (lib/library/serial.ts): a real card-type prefix, "-", 4+ digits, word-bounded.
+const SERIAL = String.raw`\b(?:${SERIAL_PREFIXES.join("|")})-\d{4,}\b`;
+const BRACKETED_SERIAL_RE = new RegExp(String.raw`\s*[（(]\s*${SERIAL}\s*[)）]`, "g");
+const BARE_SERIAL_RE = new RegExp(String.raw`\s*${SERIAL}`, "g");
+
 /**
  * Removes owner serials like `SKL-0157` plus their surrounding brackets and leading spaces, and
  * collapses the doubled spaces that removal leaves behind (text without a serial is untouched).
+ * Other code-like tokens (`ISO-8601`, `RFC-2616`, `CVE-2024-1234`) are kept.
  */
 export function scrubOwnerRefs(text: string): string {
-  const out = text
-    .replace(/\s*[（(]\s*[A-Z]{3}-\d{4}\s*[)）]/g, "")
-    .replace(/\s*(?<![A-Za-z0-9])[A-Z]{3}-\d{4}(?!\d)/g, "");
+  const out = text.replace(BRACKETED_SERIAL_RE, "").replace(BARE_SERIAL_RE, "");
   return out === text ? text : out.replace(/[ \t]{2,}/g, " ");
+}
+
+/**
+ * Applies `scrubOwnerRefs` to every string inside a JSON-like value, including nested ones. For
+ * model-written fields only; verbatim prompts from a submission are never scrubbed.
+ */
+export function scrubDeep<T>(value: T): T {
+  if (typeof value === "string") return scrubOwnerRefs(value) as T;
+  if (Array.isArray(value)) return value.map((v) => scrubDeep(v)) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubDeep(v)])) as T;
+  }
+  return value;
 }

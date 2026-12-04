@@ -10,6 +10,9 @@ const PREFIX: Record<CapabilityType, string> = {
   other: "OTH"
 };
 
+/** Serial prefixes of every card type, e.g. "SKL". */
+export const SERIAL_PREFIXES: readonly string[] = Object.values(PREFIX);
+
 /** Human-readable serial, e.g. "SKL-0012". Zero-pads to 4 digits; wider numbers pass through untruncated. */
 export function formatSerial(type: CapabilityType, serial: number | null): string | null {
   if (serial === null) return null;

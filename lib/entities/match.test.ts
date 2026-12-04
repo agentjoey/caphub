@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   LIVE_ENTITY_SQL, anchorsFromText, matchAnchors, matchExact, matchVector,
-  recordVerification, scrubOwnerRefs, weeklyVerifiers
+  recordVerification, scrubDeep, scrubOwnerRefs, weeklyVerifiers
 } from "./match";
+import { liveEntitySql } from "./entities";
 
 function fake(rows: unknown[] = []) {
   const calls: Array<{ text: string; values: unknown[] }> = [];
@@ -44,15 +45,36 @@ describe("scrubOwnerRefs", () => {
   it("leaves other text alone", () => {
     expect(scrubOwnerRefs("GPT-4 and ABCD-0001")).toBe("GPT-4 and ABCD-0001");
   });
+  it("only scrubs real serial prefixes, word-bounded, with 4 or more digits", () => {
+    const keep = "按 ISO-8601 和 RFC-2616，修复 CVE-2024-1234，见 ABC-0001 与 XSKL-0001、SKL-0001x、skl-0001、SKL-001";
+    expect(scrubOwnerRefs(keep)).toBe(keep);
+    expect(scrubOwnerRefs("参见 PRM-12345 和 MDL-0002")).toBe("参见 和");
+    expect(scrubOwnerRefs("见（EXP-0003）与 OTH-0004、PLG-0005")).toBe("见与、");
+  });
+});
+
+describe("scrubDeep", () => {
+  it("scrubs nested strings only", () => {
+    expect(scrubDeep({ a: ["x SKL-0001", { b: "y（TOL-0002）" }], n: 3, z: null })).toEqual({ a: ["x", { b: "y" }], n: 3, z: null });
+  });
 });
 
 describe("SQL matchers", () => {
-  it("matchExact scopes by dedupe key, excludes the capture and requires a live entity", async () => {
+  it("LIVE_ENTITY_SQL is the shared liveness condition on alias e", () => {
+    expect(LIVE_ENTITY_SQL).toBe(liveEntitySql("e.id"));
+    expect(LIVE_ENTITY_SQL).toContain("lc.verdict = 'keep'");
+  });
+  it("matchExact unions the capture's owner card and live member items, then requires a live entity", async () => {
     const { db, calls } = fake([{ entity_id: "ent_1" }]);
     expect(await matchExact(db, { dedupeKey: "k", captureId: "cap_1" })).toBe("ent_1");
-    expect(calls[0].text).toContain(LIVE_ENTITY_SQL);
-    expect(calls[0].text).toContain("member_items");
-    expect(calls[0].text).toContain("capabilities");
+    const text = calls[0].text.replace(/\s+/g, " ");
+    expect(text).toContain("JOIN caphub_v2.capabilities k ON k.capture_id = c.id AND k.deleted_at IS NULL");
+    expect(text).toContain("JOIN caphub_v2.member_items m ON m.capture_id = c.id AND m.deleted_at IS NULL");
+    expect(text).toContain("UNION ALL");
+    expect(text.match(/c\.dedupe_key = \$1 AND c\.id <> \$2/g)).toHaveLength(2);
+    expect(calls[0].text).toContain(liveEntitySql("cand.entity_id"));
+    expect(text).toContain("ORDER BY cand.created_at ASC LIMIT 1");
+    expect(text).not.toContain("ON TRUE");
     expect(calls[0].values).toEqual(["k", "cap_1"]);
   });
   it("matchExact returns null with no rows", async () => {
@@ -67,19 +89,27 @@ describe("SQL matchers", () => {
     const { db, calls } = fake([
       { anchor: "url:b.com", entity_id: "ent_b" }, { anchor: "github:a/a", entity_id: "ent_a" }
     ]);
-    expect(await matchAnchors(db, ["github:a/a", "url:b.com"], { excludeEntityId: "ent_x" })).toBe("ent_a");
+    expect(await matchAnchors(db, ["github:a/a", "url:b.com"], { excludeEntityIds: ["ent_x", "ent_y"] })).toBe("ent_a");
     expect(calls[0].text).toContain(LIVE_ENTITY_SQL);
-    expect(calls[0].text).toContain("<> $2");
-    expect(calls[0].values).toEqual([["github:a/a", "url:b.com"], "ent_x"]);
+    expect(calls[0].text).toContain("a.entity_id <> ALL($2::text[])");
+    expect(calls[0].values).toEqual([["github:a/a", "url:b.com"], ["ent_x", "ent_y"]]);
+  });
+  it("matchAnchors excludes nothing by default (empty array)", async () => {
+    const { db, calls } = fake();
+    await matchAnchors(db, ["github:a/a"]);
+    expect(calls[0].values).toEqual([["github:a/a"], []]);
   });
   it("matchVector respects the threshold and passes the vector literal", async () => {
     const { db, calls } = fake([{ id: "ent_1", score: "0.97" }]);
     expect(await matchVector(db, [0.1, 0.2], 0.96)).toEqual({ entityId: "ent_1", score: 0.97 });
     expect(calls[0].text).toContain("<=>");
     expect(calls[0].text).toContain(LIVE_ENTITY_SQL);
-    expect(calls[0].values).toEqual(["[0.1,0.2]", null]);
+    expect(calls[0].text).toContain("e.id <> ALL($2::text[])");
+    expect(calls[0].values).toEqual(["[0.1,0.2]", []]);
     expect(await matchVector(fake([{ id: "ent_1", score: 0.9 }]).db, [0.1], 0.96)).toBeNull();
-    expect(await matchVector(fake().db, [0.1], 0.5, { excludeEntityId: "e" })).toBeNull();
+    const excluded = fake();
+    expect(await matchVector(excluded.db, [0.1], 0.5, { excludeEntityIds: ["e"] })).toBeNull();
+    expect(excluded.calls[0].values).toEqual(["[0.1]", ["e"]]);
   });
 });
 
