@@ -184,6 +184,15 @@ describe("library queries", () => {
     await getCapabilityDetail(pool, "cab_x");
     expect(calls[0].text).toMatch(/cb\.prompts AS "prompts"/);
   });
+  it("getCapabilityDetail returns publicCard parsed; NULL and bad jsonb become null", async () => {
+    const card = { hook: "h", does: [{ trigger: "a", result: "b" }, { trigger: "c", result: "d" }], verified: ["v"], good_for: ["g"], not_for: ["n"], setup: "ready" };
+    const base = { id: "cab_x", capture: { url: null }, runId: "run_1", prompts: [] };
+    for (const [stored, expected] of [[card, "h"], [null, null], [{ hook: 1 }, null]] as const) {
+      const { pool } = recorder([[{ ...base, publicCard: stored }], []]);
+      const detail = await getCapabilityDetail(pool, "cab_x");
+      expect(detail?.publicCard?.hook ?? null).toBe(expected);
+    }
+  });
   it("getCapabilityDetail returns null when missing", async () => {
     const { pool } = recorder([[]]);
     expect(await getCapabilityDetail(pool, "cab_x")).toBeNull();
