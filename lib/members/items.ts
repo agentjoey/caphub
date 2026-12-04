@@ -23,7 +23,8 @@ type Queryable = Pick<Pool | PoolClient, "query">;
 /**
  * Saves (or restores) the member's collection item for a capture. Returns null when the capture
  * does not belong to this member. With `reviveDeleted: false` a capture item the member deleted
- * stays deleted (and keeps its entity); that deleted item is returned. If the member already has another live item for the entity,
+ * stays deleted but is still repointed at the new entity (so the entity keeps a member item and is
+ * not purged as an orphan); that item is returned. If the member already has another live item for the entity,
  * that one is returned instead of failing on the (member, entity) unique index.
  */
 export async function saveMemberItem(
@@ -40,9 +41,9 @@ export async function saveMemberItem(
         AND NOT EXISTS (SELECT 1 FROM caphub_v2.member_items
                          WHERE member_id = $1 AND entity_id = $3 AND deleted_at IS NULL AND capture_id <> $4)
      ON CONFLICT (capture_id) DO UPDATE
-        SET deleted_at = NULL, entity_id = excluded.entity_id,
+        SET ${revive ? "deleted_at = NULL, " : ""}entity_id = excluded.entity_id,
             match_method = excluded.match_method, match_score = excluded.match_score
-      WHERE member_items.member_id = excluded.member_id${revive ? "" : " AND member_items.deleted_at IS NULL"}`,
+      WHERE member_items.member_id = excluded.member_id`,
     [memberId, newId("itm"), input.entityId, input.captureId, input.method, input.score ?? null]
   );
   const { rows } = await pool.query<MemberItem>(

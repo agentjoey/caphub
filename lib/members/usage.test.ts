@@ -162,7 +162,21 @@ describe("queueAnalysisRun", () => {
     expect(await queueAnalysisRun(pool, "mem_a", "cap_1", "mixed")).toEqual({ runId: "run_new" });
     const insert = calls.find((c) => c.text.includes("INSERT"));
     expect(insert?.text).toContain("ON CONFLICT (capture_id, pipeline) WHERE state IN ('queued','running') AND kind = 'analysis' DO NOTHING");
-    expect(insert?.text).toContain("false");
+    expect(insert?.values.slice(3)).toEqual([false, null]);
+    const pending = calls.find((c) => c.text.includes("entity_mismatches"));
+    expect(pending?.text).toMatch(/member_id = \$1 AND capture_id = \$2 AND resolved_entity_id IS NULL/);
+    expect(pending?.values).toEqual(["mem_a", "cap_1"]);
+  });
+  it("queues a forced re-run excluding the latest unresolved rejected entity", async () => {
+    const { pool, calls } = fakePool((text) => {
+      if (text.includes("INSERT")) return [{ id: "run_new" }];
+      if (text.includes("entity_mismatches")) return [{ rejected_entity_id: "ent_bad" }];
+      return [{ one: 1 }];
+    });
+    expect(await queueAnalysisRun(pool, "mem_a", "cap_1", "mixed")).toEqual({ runId: "run_new" });
+    const insert = calls.find((c) => c.text.includes("INSERT"));
+    expect(insert?.text).toContain("force_new, reject_entity_id");
+    expect(insert?.values.slice(3)).toEqual([true, "ent_bad"]);
   });
   it("returns the existing run on conflict", async () => {
     const { pool } = fakePool((text) => {

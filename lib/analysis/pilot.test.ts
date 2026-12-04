@@ -322,7 +322,7 @@ describe("runPilotPipeline", () => {
     expect(rejected.values).toEqual(["cap_p", "mem_p"]);
     const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
     expect(insert.text).toContain("ON CONFLICT (capture_id) DO UPDATE");
-    expect(insert.text).toContain("member_items.deleted_at IS NULL");
+    expect(insert.text).not.toContain("deleted_at = NULL");
     expect(insert.values[2]).toBe(out.entityId);
     const resolved = find(sql, "UPDATE caphub_v2.entity_mismatches")[0];
     expect(resolved.client).toBe(true);
@@ -376,7 +376,7 @@ describe("runPilotPipeline", () => {
     const { d, sql } = deps("text", {});
     await run(d);
     const insert = find(sql, "INSERT INTO caphub_v2.member_items")[0];
-    expect(insert.text).not.toContain("member_items.deleted_at IS NULL");
+    expect(insert.text).toContain("deleted_at = NULL");
   });
 
   it("fails with CAPTURE_NOT_FOUND when the capture is not the member's", async () => {

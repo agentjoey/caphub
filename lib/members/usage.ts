@@ -55,7 +55,12 @@ export async function hasActiveRun(pool: Queryable, captureId: string): Promise<
   return rows.length > 0;
 }
 
-/** R9: queues a fresh (not force_new) analysis run for the member's own capture; null if not theirs. */
+/**
+ * R9: queues an analysis run for the member's own capture; null if not theirs. Normally a fresh
+ * run; when the member rejected an entity for this capture and no re-run has replaced it yet
+ * (unresolved entity_mismatches), it is a forced re-run excluding that entity, so exact/anchor
+ * matching cannot bring the rejected entity back.
+ */
 export async function queueAnalysisRun(
   pool: Pool, memberId: string, captureId: string, pipeline: Pipeline
 ): Promise<{ runId: string } | null> {
@@ -64,12 +69,19 @@ export async function queueAnalysisRun(
     [memberId, captureId]
   );
   if (!owned[0]) return null;
+  const { rows: pending } = await pool.query<{ rejected_entity_id: string }>(
+    `SELECT rejected_entity_id FROM caphub_v2.entity_mismatches
+      WHERE member_id = $1 AND capture_id = $2 AND resolved_entity_id IS NULL
+      ORDER BY at DESC LIMIT 1`,
+    [memberId, captureId]
+  );
+  const rejectEntityId = pending[0]?.rejected_entity_id ?? null;
   const inserted = await pool.query<{ id: string }>(
-    `INSERT INTO caphub_v2.analysis_runs (id, capture_id, pipeline, state, kind, force_new)
-     VALUES ($1, $2, $3, 'queued', 'analysis', false)
+    `INSERT INTO caphub_v2.analysis_runs (id, capture_id, pipeline, state, kind, force_new, reject_entity_id)
+     VALUES ($1, $2, $3, 'queued', 'analysis', $4, $5)
      ON CONFLICT (capture_id, pipeline) WHERE state IN ('queued','running') AND kind = 'analysis' DO NOTHING
      RETURNING id`,
-    [newId("run"), captureId, pipeline]
+    [newId("run"), captureId, pipeline, rejectEntityId !== null, rejectEntityId]
   );
   if (inserted.rows[0]) return { runId: inserted.rows[0].id };
   // Conflict with an active run: return it.

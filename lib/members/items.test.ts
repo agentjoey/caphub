@@ -99,13 +99,15 @@ describe("member items isolation", () => {
   it("saveMemberItem with reviveDeleted: false only updates a live capture item", async () => {
     const { pool, calls } = recorder();
     await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" }, { reviveDeleted: false });
-    expect(calls[0].text).toMatch(/member_items\.member_id = excluded\.member_id AND member_items\.deleted_at IS NULL/);
+    // Still repointed at the new entity, but deleted_at is left alone.
+    expect(calls[0].text).toMatch(/SET entity_id = excluded\.entity_id/);
+    expect(calls[0].text).not.toMatch(/deleted_at = NULL/);
   });
 
   it("saveMemberItem defaults to reviving a deleted item", async () => {
     const { pool, calls } = recorder();
     await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1", method: "new" });
-    expect(calls[0].text).not.toMatch(/excluded\.member_id AND/);
+    expect(calls[0].text).toMatch(/SET deleted_at = NULL, entity_id = excluded\.entity_id/);
   });
 
   it("saveMemberItem with reviveDeleted: false returns the capture's deleted item instead of null", async () => {
