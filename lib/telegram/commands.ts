@@ -2,6 +2,7 @@ import type { CapabilityType } from "../analysis/card";
 import { loadScenarios } from "../analysis/scenarios";
 import { recordTelegramReceipt } from "../captures/captures";
 import { typeLabel } from "../library/labels";
+import { findMemberById, findMemberByTelegramId, listMembers, OWNER_MEMBER_ID, setMemberStatus } from "../members/members";
 import { listPending, libraryStats, type CapabilityRow } from "../library/queries";
 import { escapeHtml, type BotCommand, type TelegramApi } from "./api";
 import { publicBaseUrl } from "./capture";
@@ -27,6 +28,11 @@ const ADD_USAGE_TEXT = "用法：/add <文字>，或回复一条消息发送 /ad
 const FIND_USAGE_TEXT = "用法：/find <关键词>，直接打字也可以搜索";
 const NO_PENDING_TEXT = "目前没有待处理的卡片";
 const UNKNOWN_COMMAND_TEXT = "不认识这个命令，发送 /help 看看能做什么";
+const BLOCK_USAGE_TEXT = "用法：/block <成员 id 或 Telegram id>，成员列表见 /members";
+const UNBLOCK_USAGE_TEXT = "用法：/unblock <成员 id 或 Telegram id>，成员列表见 /members";
+const NO_PILOT_MEMBERS_TEXT = "还没有试点成员";
+const CANNOT_BLOCK_OWNER_TEXT = "不能停用 owner";
+const MEMBER_NOT_FOUND_TEXT = "没找到这个成员";
 const GENERIC_ERROR_TEXT = "出了点问题，请稍后重试";
 
 /** Owner chat command menu (`setMyCommands` with a `chat` scope). */
@@ -64,6 +70,10 @@ export type CommandOutcome =
   | { kind: "add-usage" }
   | { kind: "pending"; shown: number; total: number }
   | { kind: "stats" }
+  | { kind: "members"; total: number }
+  | { kind: "block-usage" | "unblock-usage" }
+  | { kind: "member-status"; status: "blocked" | "active"; memberId: string }
+  | { kind: "member-refused"; reason: "owner" | "not-found" }
   | { kind: "unknown"; name: string }
   | { kind: "failed"; command: string; reason: string };
 
@@ -192,6 +202,51 @@ async function handleStats(deps: CommandDeps, params: CommandParams): Promise<Co
   }
 }
 
+async function handleMembers(deps: CommandDeps, params: CommandParams): Promise<CommandOutcome> {
+  try {
+    const members = await listMembers(deps.pool);
+    const lines = members.map((m) =>
+      `${escapeHtml(m.displayName ?? "未命名")} · ${m.role === "owner" ? "owner" : "试点"} · ${m.status === "blocked" ? "已停用" : "正常"}`
+      + ` · 近 7 天 ${m.capturesLast7d} 条\n成员 id：${escapeHtml(m.id)} · Telegram id：${escapeHtml(m.telegramUserId ?? "-")}`
+    );
+    const hasPilot = members.some((m) => m.role === "pilot");
+    const text = (hasPilot ? [`试点成员（${members.filter((m) => m.role === "pilot").length}）`, ...lines] : [NO_PILOT_MEMBERS_TEXT, ...lines]).join("\n\n");
+    await reply(deps, params.chatId, text, params.messageId);
+    return { kind: "members", total: members.length };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ msg: "telegram /members failed", chatId: params.chatId, error: message }));
+    await reply(deps, params.chatId, GENERIC_ERROR_TEXT, params.messageId);
+    return { kind: "failed", command: "members", reason: message };
+  }
+}
+
+/** `/block` and `/unblock`: the argument is a member id (`mem_…`) or a Telegram user id. */
+async function handleSetStatus(deps: CommandDeps, params: CommandParams, status: "blocked" | "active"): Promise<CommandOutcome> {
+  const arg = params.arg.trim();
+  if (arg === "") {
+    const blocking = status === "blocked";
+    await reply(deps, params.chatId, blocking ? BLOCK_USAGE_TEXT : UNBLOCK_USAGE_TEXT, params.messageId);
+    return { kind: blocking ? "block-usage" : "unblock-usage" };
+  }
+  const member = arg.startsWith("mem_") ? await findMemberById(deps.pool, arg) : await findMemberByTelegramId(deps.pool, arg);
+  if (!member) {
+    await reply(deps, params.chatId, MEMBER_NOT_FOUND_TEXT, params.messageId);
+    return { kind: "member-refused", reason: "not-found" };
+  }
+  if (member.id === OWNER_MEMBER_ID || member.role === "owner") {
+    await reply(deps, params.chatId, CANNOT_BLOCK_OWNER_TEXT, params.messageId);
+    return { kind: "member-refused", reason: "owner" };
+  }
+  if (!(await setMemberStatus(deps.pool, member.id, status))) {
+    await reply(deps, params.chatId, MEMBER_NOT_FOUND_TEXT, params.messageId);
+    return { kind: "member-refused", reason: "not-found" };
+  }
+  const name = escapeHtml(member.displayName ?? "未命名");
+  await reply(deps, params.chatId, status === "blocked" ? `已停用 ${name}` : `已恢复 ${name}`, params.messageId);
+  return { kind: "member-status", status, memberId: member.id };
+}
+
 /**
  * Dispatches a classified `{kind: "command"}` update (see router.ts). Every branch replies
  * exactly once and this never throws — it runs inside the worker's poll loop.
@@ -210,6 +265,12 @@ export async function handleCommand(deps: CommandDeps, params: CommandParams): P
         return await handlePending(deps, params);
       case "stats":
         return await handleStats(deps, params);
+      case "members":
+        return await handleMembers(deps, params);
+      case "block":
+        return await handleSetStatus(deps, params, "blocked");
+      case "unblock":
+        return await handleSetStatus(deps, params, "active");
       default:
         await reply(deps, params.chatId, UNKNOWN_COMMAND_TEXT, params.messageId);
         return { kind: "unknown", name };

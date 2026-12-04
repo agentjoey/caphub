@@ -14,6 +14,7 @@ import type { Lease, RunKind, RunOutcome } from "../lib/queue/runs";
 import { RunQueue } from "../lib/queue/runs";
 import { createObjectStore, type ObjectStore } from "../lib/storage/s3";
 import { createTelegramApi, type TelegramApi } from "../lib/telegram/api";
+import type { PilotBotDeps } from "../lib/telegram/pilot-bot";
 import type { CaptureDeps } from "../lib/telegram/capture";
 import { syncCommands } from "../lib/telegram/commands";
 import { editCardAfterEnrich, type HandleCallbackDeps } from "../lib/telegram/decide";
@@ -48,7 +49,10 @@ function buildTelegramWiring(config: WorkerConfig, pool: Pool, objects: ObjectSt
   const capture: CaptureDeps = { api, pool, objects, pipeline: config.pipeline };
   const search: SearchDeps = { pool, api, config };
   const callback: HandleCallbackDeps = { pool, api, ownerChatId, pipeline: config.pipeline, log };
-  const loopDeps: TelegramLoopDeps = { pool, api, ownerChatId, capture, search, callback, log, offsetCache: { loaded: false, value: undefined } };
+  const pilot: PilotBotDeps = {
+    pool, api, objects, pipeline: config.pipeline, maxMembers: config.pilotMaxMembers, dailyLimit: config.pilotDailyLimit, log
+  };
+  const loopDeps: TelegramLoopDeps = { pool, api, ownerChatId, capture, search, callback, pilot, log, offsetCache: { loaded: false, value: undefined } };
   const notifyDeps: NotifyTickDeps = { pool, api, ownerChatId, log };
   return { api, loopDeps, notifyDeps };
 }

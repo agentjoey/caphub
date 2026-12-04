@@ -39,6 +39,7 @@ function pendingCard(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 function fakePool(opts: {
+  members?: Array<{ id: string; telegram_user_id: string | null; display_name: string | null; role: "owner" | "pilot"; status: string; captures_last_7d?: string }>;
   pending?: unknown[];
   pendingTotal?: number;
   typeCounts?: Record<string, number>;
@@ -51,6 +52,14 @@ function fakePool(opts: {
       queries.push(text);
       calls.push({ text, values });
       if (opts.throwOn && text.includes(opts.throwOn)) throw new Error("boom");
+      if (text.includes("FROM caphub_v2.members m")) {
+        return { rows: (opts.members ?? []).map((m) => ({ registered_at: new Date(), consent_at: null, captures_last_7d: "0", ...m })) };
+      }
+      if (text.includes("FROM caphub_v2.members WHERE")) {
+        const key = text.includes("WHERE id = $1") ? "id" : "telegram_user_id";
+        return { rows: (opts.members ?? []).filter((m) => m[key] === values[0]).map((m) => ({ registered_at: new Date(), consent_at: null, ...m })) };
+      }
+      if (text.startsWith("UPDATE caphub_v2.members SET status")) return { rows: [{ id: values[1] }] };
       if (text.includes("FROM caphub_v2.scenarios")) return { rows: SCENARIO_ROWS };
       if (text.includes("cb.verdict = 'pending'") && text.includes("count(*)")) return { rows: [{ total: String(opts.pendingTotal ?? (opts.pending?.length ?? 0)) }] };
       if (text.includes("cb.verdict = 'pending'")) return { rows: opts.pending ?? [] };
@@ -285,5 +294,83 @@ describe("syncCommands", () => {
     });
     expect(sent.find((s) => s.method === "setChatMenuButton" && !("chat_id" in s.body))!.body).toEqual({ menu_button: { type: "commands" } });
     expect(sent.find((s) => s.method === "setMyCommands" && !("scope" in s.body))!.body).toEqual({ commands: PILOT_COMMANDS });
+  });
+});
+
+describe("member commands", () => {
+  const owner = { id: "mem_owner", telegram_user_id: "1000", display_name: "Joey", role: "owner" as const, status: "active" };
+  const alice = { id: "mem_x", telegram_user_id: "12345", display_name: "A<b>", role: "pilot" as const, status: "active", captures_last_7d: "7" };
+  const statusUpdates = (calls: Array<{ text: string; values: unknown[] }>) =>
+    calls.filter((c) => c.text.startsWith("UPDATE caphub_v2.members SET status")).map((c) => c.values);
+
+  it("/members lists id, Telegram id and the 7-day count, escaping names", async () => {
+    const { pool } = fakePool({ members: [owner, alice] });
+    const { api, sent } = fakeApi();
+    const outcome = await handleCommand({ pool, api, config }, { ...base, name: "members", arg: "" });
+    expect(outcome).toEqual({ kind: "members", total: 2 });
+    const text = sent[0]!.text;
+    expect(text).toContain("mem_x");
+    expect(text).toContain("12345");
+    expect(text).toContain("近 7 天 7 条");
+    expect(text).toContain("A&lt;b&gt;");
+    expect(text).toContain("mem_owner");
+  });
+
+  it("/members says so when there are no pilot members", async () => {
+    const { pool } = fakePool({ members: [owner] });
+    const { api, sent } = fakeApi();
+    await handleCommand({ pool, api, config }, { ...base, name: "members", arg: "" });
+    expect(sent[0]!.text).toContain("还没有试点成员");
+  });
+
+  it("/block <member id> blocks that member", async () => {
+    const { pool, calls } = fakePool({ members: [owner, alice] });
+    const { api, sent } = fakeApi();
+    const outcome = await handleCommand({ pool, api, config }, { ...base, name: "block", arg: "mem_x" });
+    expect(outcome).toEqual({ kind: "member-status", status: "blocked", memberId: "mem_x" });
+    expect(statusUpdates(calls)).toEqual([["blocked", "mem_x"]]);
+    expect(sent[0]!.text).toBe("已停用 A&lt;b&gt;");
+  });
+
+  it("/block <telegram id> looks the member up by Telegram id first", async () => {
+    const { pool, calls } = fakePool({ members: [owner, alice] });
+    const { api } = fakeApi();
+    await handleCommand({ pool, api, config }, { ...base, name: "block", arg: "12345" });
+    expect(statusUpdates(calls)).toEqual([["blocked", "mem_x"]]);
+  });
+
+  it("/block mem_owner refuses and changes nothing", async () => {
+    const { pool, calls } = fakePool({ members: [owner, alice] });
+    const { api, sent } = fakeApi();
+    const outcome = await handleCommand({ pool, api, config }, { ...base, name: "block", arg: "mem_owner" });
+    expect(outcome).toEqual({ kind: "member-refused", reason: "owner" });
+    expect(sent[0]!.text).toBe("不能停用 owner");
+    expect(statusUpdates(calls)).toEqual([]);
+  });
+
+  it("/block with an unknown member says so and changes nothing", async () => {
+    const { pool, calls } = fakePool({ members: [owner] });
+    const { api, sent } = fakeApi();
+    await handleCommand({ pool, api, config }, { ...base, name: "block", arg: "999" });
+    expect(sent[0]!.text).toBe("没找到这个成员");
+    expect(statusUpdates(calls)).toEqual([]);
+  });
+
+  it("/unblock restores the member", async () => {
+    const { pool, calls } = fakePool({ members: [owner, { ...alice, status: "blocked" }] });
+    const { api, sent } = fakeApi();
+    await handleCommand({ pool, api, config }, { ...base, name: "unblock", arg: "mem_x" });
+    expect(statusUpdates(calls)).toEqual([["active", "mem_x"]]);
+    expect(sent[0]!.text).toBe("已恢复 A&lt;b&gt;");
+  });
+
+  it("/block and /unblock without an argument reply with usage", async () => {
+    const { pool, calls } = fakePool({ members: [owner, alice] });
+    const { api, sent } = fakeApi();
+    expect(await handleCommand({ pool, api, config }, { ...base, name: "block", arg: " " })).toEqual({ kind: "block-usage" });
+    expect(await handleCommand({ pool, api, config }, { ...base, name: "unblock", arg: "" })).toEqual({ kind: "unblock-usage" });
+    expect(sent[0]!.text).toContain("/block");
+    expect(sent[1]!.text).toContain("/unblock");
+    expect(statusUpdates(calls)).toEqual([]);
   });
 });
