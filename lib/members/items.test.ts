@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { deleteMemberItem, getMemberItem, listMemberItems, saveMemberItem, searchMemberItems } from "./items";
+
+const ITEM = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: "2026-12-04", title: "T", type: "skill", card: {} };
+
+function recorder(rowCount = 1) {
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const pool = {
+    query: async (text: string, values: unknown[] = []) => {
+      calls.push({ text, values });
+      return { rows: text.trimStart().startsWith("SELECT") ? [ITEM] : [], rowCount };
+    }
+  } as never;
+  return { calls, pool };
+}
+
+const runAll: Array<[string, (pool: never) => Promise<unknown>]> = [
+  ["saveMemberItem", (p) => saveMemberItem(p, "mem_x", { entityId: "ent_1", captureId: "cap_1" })],
+  ["listMemberItems", (p) => listMemberItems(p, "mem_x")],
+  ["searchMemberItems", (p) => searchMemberItems(p, "mem_x", "agent")],
+  ["getMemberItem", (p) => getMemberItem(p, "mem_x", "itm_1")],
+  ["deleteMemberItem", (p) => deleteMemberItem(p, "mem_x", "itm_1")]
+];
+
+describe("member items isolation", () => {
+  for (const [name, run] of runAll) {
+    it(`${name}: every SQL filters member_id = $1 with the caller's member id`, async () => {
+      const { pool, calls } = recorder();
+      await run(pool);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const c of calls) {
+        expect(c.text).toMatch(/member_id = \$1/);
+        expect(c.values[0]).toBe("mem_x");
+      }
+    });
+    it(`${name}: never touches capabilities or object_key`, async () => {
+      const { pool, calls } = recorder();
+      await run(pool);
+      for (const c of calls) {
+        expect(c.text).not.toContain("caphub_v2.capabilities");
+        expect(c.text).not.toContain("object_key");
+      }
+    });
+  }
+
+  it("reads only return non-deleted rows", async () => {
+    const { pool, calls } = recorder();
+    await listMemberItems(pool, "mem_x");
+    await searchMemberItems(pool, "mem_x", "a");
+    await getMemberItem(pool, "mem_x", "itm_1");
+    for (const c of calls) expect(c.text).toMatch(/deleted_at IS NULL/);
+  });
+
+  it("search matches title and card text with an escaped ILIKE pattern", async () => {
+    const { pool, calls } = recorder();
+    await searchMemberItems(pool, "mem_x", "50%_a", 5);
+    expect(calls[0].text).toMatch(/e\.title ILIKE/);
+    expect(calls[0].text).toMatch(/e\.card::text ILIKE/);
+    expect(calls[0].values).toEqual(["mem_x", "%50\\%\\_a%", 5]);
+  });
+
+  it("saveMemberItem returns the active item for the entity", async () => {
+    const { pool } = recorder();
+    expect(await saveMemberItem(pool, "mem_x", { entityId: "ent_1", captureId: "cap_1" })).toEqual(ITEM);
+  });
+
+  it("deleteMemberItem conditions on id and member_id; false when nothing matched", async () => {
+    const { pool, calls } = recorder(0);
+    expect(await deleteMemberItem(pool, "mem_other", "itm_1")).toBe(false);
+    expect(calls[0].text).toMatch(/id = \$2 AND member_id = \$1/);
+    expect(calls[0].values).toEqual(["mem_other", "itm_1"]);
+    const ok = recorder(1);
+    expect(await deleteMemberItem(ok.pool, "mem_x", "itm_1")).toBe(true);
+  });
+});

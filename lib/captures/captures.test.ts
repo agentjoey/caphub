@@ -55,6 +55,18 @@ describe("submitCapture", () => {
     const insert = queries.find((q) => q.text.startsWith("INSERT INTO caphub_v2.captures"))!;
     expect(insert.values[5]).toBe("  first line\n\tsecond line  ");
   });
+  it("scopes dedupe and insert by member, defaulting to the owner", async () => {
+    for (const [memberId, expected] of [["mem_x", "mem_x"], [undefined, "mem_owner"]] as const) {
+      const { pool, queries } = fakePool(null);
+      await submitCapture({ pool, objects, pipeline: "minimax" }, { source: "web", kind: "text", text: "hi", memberId });
+      const select = queries.find((q) => q.text.startsWith("SELECT id FROM caphub_v2.captures"))!;
+      expect(select.text).toMatch(/dedupe_key = \$1 AND member_id = \$2/);
+      expect(select.values[1]).toBe(expected);
+      const insert = queries.find((q) => q.text.startsWith("INSERT INTO caphub_v2.captures"))!;
+      expect(insert.text).toContain("member_id");
+      expect(insert.values).toContain(expected);
+    }
+  });
   it("returns existing capture on duplicate without enqueuing", async () => {
     const { pool, queries } = fakePool({ id: "cap_existing" });
     const out = await submitCapture({ pool, objects, pipeline: "minimax" }, { source: "web", kind: "text", text: "hi" });
