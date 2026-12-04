@@ -188,7 +188,7 @@ describe("upsertCapability", () => {
     await upsertCapability(pool as never, { captureId: "cap_1", runId: "run_1", card, verdict: "keep", verdictBy: "auto", ...noPrompts });
     const [upsertSql, followUpSql] = calls;
     // VALUES always passes a literal NULL for serial; nextval() never appears in the INSERT list.
-    expect(upsertSql).toMatch(/VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$23, \$7, \$8, \$9, \$10, \$11, \$12,[\s\S]*?\n\s*NULL, \$18, \$19, \$20, \$21, \$22, \$24::jsonb, \$25\)/);
+    expect(upsertSql).toMatch(/VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$23, \$7, \$8, \$9, \$10, \$11, \$12,[\s\S]*?\n\s*NULL, \$18, \$19, \$20, \$21, \$22, \$24::jsonb, \$25, \$26::jsonb\)/);
     expect(upsertSql.split("VALUES")[1]).not.toContain("nextval");
     // ON CONFLICT keeps whatever serial the row already has.
     expect(upsertSql).toContain("serial = coalesce(caphub_v2.capabilities.serial, excluded.serial)");
@@ -275,5 +275,43 @@ describe("upsertCapability", () => {
     expect(JSON.parse(params[22] as string)).toEqual([
       { label: "l1", text: "t1" }, { label: "l2", text: "t2" }, { label: "l3", text: "t3" }
     ]);
+  });
+
+  describe("public_card", () => {
+    const pc = {
+      hook: "h", does: [{ trigger: "a", result: "b" }, { trigger: "c", result: "d" }, { trigger: "e", result: "f" }],
+      verified: ["v"], good_for: ["g"], not_for: ["n"], setup: "config" as const, cautions: [],
+      usage: [{ kind: "install" as const, text: "npm i x", basis: "source" as const }]
+    };
+    const run = async (c: Card) => {
+      let sql = "";
+      let params: unknown[] = [];
+      const pool = {
+        query: async (text: string, values: unknown[] = []) => {
+          if (sql === "") { sql = text; params = values; }
+          return { rows: [{ id: "cab_1", verdict: "keep", previous_verdict: null, deleted: false }] };
+        }
+      };
+      await upsertCapability(pool as never, { captureId: "cap_1", runId: "run_1", card: c, verdict: "keep", verdictBy: "auto", ...noPrompts });
+      return { sql, params };
+    };
+
+    it("writes public_card with ai_related on insert and overwrites it on rerun", async () => {
+      const { sql, params } = await run({ ...card, public_card: pc, ai_related: false });
+      expect(sql).toContain("public_card)");
+      expect(sql).toContain("public_card = excluded.public_card");
+      expect(params[25]).toBe(JSON.stringify({ ...pc, ai_related: false }));
+    });
+
+    it("binds NULL when the card has no public_card", async () => {
+      const { params } = await run({ ...card, public_card: null });
+      expect(params[25]).toBeNull();
+      expect((await run(card)).params[25]).toBeNull();
+    });
+
+    it("defaults ai_related to true when absent", async () => {
+      const { params } = await run({ ...card, public_card: pc });
+      expect(params[25]).toBe(JSON.stringify({ ...pc, ai_related: true }));
+    });
   });
 });

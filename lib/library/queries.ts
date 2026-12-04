@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Pool } from "pg";
 import type { CapabilityType, DeepAnalysis, Overlap, Playbook, ReviewNote, SourceFacts } from "../analysis/card";
-import { videoExtractionSchema, VIDEO_CLIP_SEC } from "../analysis/card";
+import { parseStoredPublicCard, videoExtractionSchema, VIDEO_CLIP_SEC, type StoredPublicCard } from "../analysis/card";
 import { toVectorLiteral } from "../analysis/embedding";
 import { formatSerial, parseSerialQuery } from "./serial";
 import { parseYouTubeUrl } from "../analysis/material/youtube";
@@ -20,7 +20,7 @@ const CARD_COLUMNS = `
   cb.review_note AS "reviewNote", cb.review_requested_at AS "reviewRequestedAt", cb.review_error AS "reviewError",
   cb.status, cb.superseded_by AS "supersededBy", cb.status_at AS "statusAt", cb.status_note AS "statusNote", cb.overlap,
   jsonb_array_length(cb.prompts) AS "promptCount", cb.prompt_unresolved AS "promptUnresolved",
-  (cb.deep_analysis IS NOT NULL) AS "hasDeepAnalysis",
+  (cb.deep_analysis IS NOT NULL) AS "hasDeepAnalysis", cb.public_card AS "publicCard",
   cb.synced_at AS "syncedAt", cb.deleted_at AS "deletedAt", cb.created_at AS "createdAt", cb.updated_at AS "updatedAt",
   json_build_object('kind', c.kind, 'objectKey', c.object_key, 'thumbKey', c.thumb_key, 'text', c.text, 'url', c.url) AS capture`;
 
@@ -50,6 +50,8 @@ export interface CapabilityRow {
   promptUnresolved: number;
   /** Whether this card has a stored deep analysis (M3.6 Task 4) — the 🔬 已深挖 badge and the 已深度分析 filter. The blob itself is only loaded on the detail page (see {@link CapabilityDetail}). */
   hasDeepAnalysis: boolean;
+  /** The plain-language public card (A1-4); null for an old card or unreadable stored data. */
+  publicCard: StoredPublicCard | null;
   /** Only on a text-query library search (see listLibrary): which parts of the card the query hit. */
   matchedBy?: MatchReason[];
   syncedAt: string | null; deletedAt: string | null; createdAt: string; updatedAt: string;
@@ -61,9 +63,11 @@ function escapeLike(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
 
-function toIso<T extends object>(row: T): T {
+function toRow<T extends object>(row: T): T {
   const out = { ...row } as Record<string, unknown>;
   for (const [k, v] of Object.entries(out)) if (v instanceof Date) out[k] = v.toISOString();
+  // Raw jsonb from the shared card select: only ever surfaced through the safe parser.
+  if ("publicCard" in out) out.publicCard = parseStoredPublicCard(out.publicCard);
   return out as unknown as T;
 }
 
@@ -81,7 +85,7 @@ async function paged(
     `SELECT ${CARD_COLUMNS}${extraColumns ? `, ${extraColumns}` : ""}
      FROM caphub_v2.capabilities cb JOIN caphub_v2.captures c ON c.id = cb.capture_id
      WHERE ${where} ORDER BY ${orderBy} LIMIT $${n + 1} OFFSET $${n + 2}`,
-    [...values, PAGE_SIZE, (p - 1) * PAGE_SIZE])).rows.map(toIso);
+    [...values, PAGE_SIZE, (p - 1) * PAGE_SIZE])).rows.map(toRow);
   const total = Number((await pool.query<{ total: string }>(
     `SELECT count(*)::text AS total FROM caphub_v2.capabilities cb WHERE ${where}`, values)).rows[0]?.total ?? 0);
   return { items, total };
@@ -350,7 +354,7 @@ export async function getCapabilityDetail(pool: Q, id: string): Promise<Capabili
      FROM caphub_v2.analysis_steps WHERE run_id = $1 ORDER BY id`, [row.runId])).rows;
   const search = steps.find((s) => s.step === "search" && s.ok)?.output as { sources?: Array<{ title: string; url: string }> } | undefined;
   const video = buildVideoDetail(row.capture.url, steps.map((s) => ({ step: s.step, provider: s.provider, ok: s.ok, output: s.output })));
-  const rest = toIso(rowRest);
+  const rest = toRow(rowRest);
   return {
     ...rest,
     supersededBySerial,

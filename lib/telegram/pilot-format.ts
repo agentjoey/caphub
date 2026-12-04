@@ -1,9 +1,10 @@
-import { summaryPointLabel, type CapabilityType } from "../analysis/card";
+import { summaryPointLabel, type CapabilityType, type StoredPublicCard } from "../analysis/card";
 import { TYPE_LABEL, typeLabel } from "../library/labels";
 import type { MemberItem } from "../members/items";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
 import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 import { encodePilotCallback } from "./pilot-router";
+import { formatPublicCardHtml } from "./public-card-format";
 import { truncate } from "./router";
 
 // Pilot-facing copy and cards. Everything is sent with parse_mode HTML, so the copy below must
@@ -12,7 +13,7 @@ import { truncate } from "./router";
 
 export const PILOT_TEXT: {
   intro: string; registered: string; full: string; limited: string; verifying: string; stillVerifying: string;
-  help: string; searchUsage: string; notFound: string; deleted: string; objectGone: string; failed: string;
+  help: string; searchUsage: string; notFound: string; deleted: string; objectGone: string; notAiRelated: string; failed: string;
   listEmpty: string; searchEmpty: string;
 } = {
   intro: [
@@ -31,6 +32,7 @@ export const PILOT_TEXT: {
   notFound: "找不到这条收藏，可能已经删掉了。",
   deleted: "已删除这条收藏。",
   objectGone: "原图已过期，请重新发一次截图。",
+  notAiRelated: "这条内容看起来和 AI 没什么关系，就不收藏了。",
   failed: "出了点问题，请稍后重试。",
   listEmpty: "还没有收藏。发一张截图、一个链接或一段文字试试。",
   searchEmpty: "没有找到相关的收藏。"
@@ -45,6 +47,8 @@ export interface PilotCardInput {
   summary: string | null;
   summaryPoints: Array<{ label: string; text: string }> | null;
   sourceUrl: string | null;
+  /** The public card (A1-4); when present it replaces the summary and points. */
+  publicCard?: StoredPublicCard | null;
 }
 
 const CARD_POINTS_MAX = 3;
@@ -99,10 +103,12 @@ interface CardFields {
   summary: string;
   points: Array<{ label: string; text: string }>;
   href: string | null;
+  publicHtml: string | null;
 }
 
 function buildCard(type: string, f: CardFields): string {
   const paragraphs = [`<b>${escapeHtml(f.title)}</b>\n类型：${escapeHtml(pilotTypeLabel(type))}`];
+  if (f.publicHtml) paragraphs.push(f.publicHtml);
   if (f.summary !== "") paragraphs.push(escapeHtml(f.summary));
   if (f.points.length > 0) {
     paragraphs.push(f.points
@@ -119,11 +125,13 @@ function buildCard(type: string, f: CardFields): string {
  * summary, then points, then source, then title — until the HTML fits the message limit.
  */
 export function formatPilotCard(card: PilotCardInput): { text: string; replyMarkup: InlineKeyboardMarkup } {
+  const publicHtml = card.publicCard ? formatPublicCardHtml(card.publicCard) : null;
   const f: CardFields = {
     title: card.title,
-    summary: (card.summary ?? "").trim(),
-    points: readPoints(card.summaryPoints),
-    href: safeHref(card.sourceUrl)
+    summary: publicHtml ? "" : (card.summary ?? "").trim(),
+    points: publicHtml ? [] : readPoints(card.summaryPoints),
+    href: safeHref(card.sourceUrl),
+    publicHtml
   };
   const ok = (next: Partial<CardFields>) => fits(buildCard(card.type, { ...f, ...next }));
 

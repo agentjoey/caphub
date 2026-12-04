@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
-import { capabilityTypeSchema, cardObjectSchema, NO_OVERLAP, overlapRelationSchema, refineCard, type CapabilityType } from "./card";
+import { capabilityTypeSchema, cardObjectSchema, NO_OVERLAP, overlapRelationSchema, publicCardSchema, refineCard, refinePlaybook, type CapabilityType } from "./card";
 
 export interface Scenario {
   slug: string;
@@ -81,7 +81,26 @@ export function cardSchemaFor(
       scenarios: scenariosFieldFor(nonEmpty),
       type: pinnedType ? z.literal(pinnedType) : capabilityTypeSchema,
       usage: pinnedUsage ? z.literal(pinnedUsage) : cardObjectSchema.shape.usage,
-      overlap: overlapFieldFor(overlapCandidates)
+      overlap: overlapFieldFor(overlapCandidates),
+      public_card: publicCardSchema,
+      ai_related: z.boolean()
     })
     .superRefine(refineCard);
 }
+
+/**
+ * Reason output for pilot users (R3): only the fields a pilot card needs, with `public_card` and
+ * `ai_related` required. No score, verdict, signals, overlap or confidence.
+ */
+export function pilotCardSchemaFor(slugs: string[]) {
+  if (slugs.length === 0) throw new Error("pilotCardSchemaFor requires at least one scenario slug");
+  const nonEmpty = slugs as [string, ...string[]];
+  return cardObjectSchema
+    .pick({
+      title: true, type: true, summary: true, summary_points: true, usage: true, playbook: true, tags: true,
+      source_url: true, source_facts: true, open_questions: true, prompt_locators: true
+    })
+    .extend({ scenarios: scenariosFieldFor(nonEmpty), public_card: publicCardSchema, ai_related: z.boolean() })
+    .superRefine(refinePlaybook);
+}
+export type PilotCard = z.infer<ReturnType<typeof pilotCardSchemaFor>>;

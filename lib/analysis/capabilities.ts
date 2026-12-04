@@ -21,6 +21,7 @@ export async function upsertCapability(
   }
 ): Promise<UpsertCapabilityResult> {
   const c = row.card;
+  const publicCard = c.public_card ?? null;
   // The INSERT's VALUES list is evaluated even when the row hits ON CONFLICT (Postgres builds
   // the whole proposed row before checking the conflict), so a nextval() there would burn a
   // serial number on every re-run of an already-`keep` card. Pass NULL in VALUES instead — a
@@ -35,9 +36,9 @@ export async function upsertCapability(
        INSERT INTO caphub_v2.capabilities
          (id, capture_id, run_id, title, type, summary, summary_points, signals, suggested_verdict, suggested_reason, confidence,
           verdict, verdict_by, verdict_at, usage, playbook, tags, source_url, scenarios, serial, score, score_reason, source_facts, overlap, open_questions,
-          prompts, prompt_unresolved)
+          prompts, prompt_unresolved, public_card)
        VALUES ($1, $2, $3, $4, $5, $6, $23, $7, $8, $9, $10, $11, $12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() END, $13, $14, $15, $16, $17,
-         NULL, $18, $19, $20, $21, $22, $24::jsonb, $25)
+         NULL, $18, $19, $20, $21, $22, $24::jsonb, $25, $26::jsonb)
        ON CONFLICT (capture_id) DO UPDATE SET
          run_id = excluded.run_id, title = excluded.title, summary = excluded.summary,
          summary_points = excluded.summary_points,
@@ -55,6 +56,8 @@ export async function upsertCapability(
          -- Verbatim prompts are re-taken from the input source on every run (spec 2026-09-22),
          -- never from a model, so a rerun simply replaces them.
          prompts = excluded.prompts, prompt_unresolved = excluded.prompt_unresolved,
+         -- The public card is model-written like overlap, so a rerun overwrites it (NULL too).
+         public_card = excluded.public_card,
          review_note = NULL, review_error = NULL, review_requested_at = NULL,
          notified_at = NULL, updated_at = now(),
          verdict = CASE WHEN caphub_v2.capabilities.verdict_by = 'human' THEN caphub_v2.capabilities.verdict ELSE excluded.verdict END,
@@ -84,7 +87,8 @@ export async function upsertCapability(
       c.tags.map(stripNul), c.source_url === null ? null : stripNul(c.source_url), c.scenarios.map(stripNul),
       c.score, stripNul(c.score_reason), jsonStringifyStripNul(c.source_facts), jsonStringifyStripNul(c.overlap),
       jsonStringifyStripNul(c.open_questions), jsonStringifyStripNul(c.summary_points),
-      jsonStringifyStripNul(row.prompts.map((text) => ({ text }))), row.promptUnresolved]);
+      jsonStringifyStripNul(row.prompts.map((text) => ({ text }))), row.promptUnresolved,
+      publicCard === null ? null : jsonStringifyStripNul({ ...publicCard, ai_related: c.ai_related ?? true })]);
   const out = r.rows[0];
   if (!out) throw Object.assign(new Error("SUGGESTION_CHANGED"), { code: "SUGGESTION_CHANGED" as const });
   // Brand-new (or previously-non-keep, now-keep, still-serial-less) rows get their serial

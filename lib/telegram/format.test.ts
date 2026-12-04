@@ -3,6 +3,8 @@ import { errorLabel } from "../library/labels";
 import { decodeDecision } from "./router";
 import { formatDeepSummary, formatResult, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput, type FailedCardInput } from "./format";
 import type { DeepAnalysis } from "../analysis/card";
+import { PUBLIC_CARD } from "./public-card.fixture";
+import { formatPublicCardHtml } from "./public-card-format";
 
 const base: DecidedCardInput = {
   status: "keep",
@@ -368,5 +370,72 @@ describe("formatResult — summary points (M3.8)", () => {
     });
     expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
     expect(out.text).toContain("标签：rag、web-scraping");
+  });
+});
+
+describe("formatResult — public card (A1-4)", () => {
+  const withCard = (status: "keep" | "discard" | "pending"): DecidedCardInput => ({ ...base, status, publicCard: PUBLIC_CARD });
+
+  for (const status of ["keep", "discard", "pending"] as const) {
+    it(`${status}: puts the public card after the title and before the existing body, buttons unchanged`, () => {
+      const old = formatResult({ ...base, status });
+      const out = formatResult(withCard(status));
+      const title = out.text.indexOf("<b>示例标题</b>");
+      const hook = out.text.indexOf("<b>让 AI 自己写周报</b>");
+      const body = out.text.indexOf(status === "keep" ? "类型：" : status === "discard" ? "很实用" : "建议：");
+      expect(title).toBeGreaterThanOrEqual(0);
+      expect(hook).toBeGreaterThan(title);
+      expect(body).toBeGreaterThan(hook);
+      expect(out.replyMarkup).toEqual(old.replyMarkup);
+    });
+
+    it(`${status}: is byte-identical for a null or absent publicCard`, () => {
+      expect(formatResult({ ...base, status, publicCard: null })).toEqual(formatResult({ ...base, status }));
+    });
+  }
+
+  it("keeps a maxed-out pending card within the message limit", () => {
+    const big = "&".repeat(60);
+    const out = formatResult({
+      ...base,
+      status: "pending",
+      summary: "摘".repeat(400),
+      suggestedReason: "理".repeat(300),
+      publicCard: {
+        ...PUBLIC_CARD,
+        does: Array.from({ length: 4 }, () => ({ trigger: big, result: big })),
+        verified: Array.from({ length: 4 }, () => "&".repeat(90)),
+        usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
+      }
+    });
+    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+  });
+
+  it("sheds 用法 from a large public block before cutting the owner's summary and points", () => {
+    const big = (n: number) => "字".repeat(n);
+    const publicCard = {
+      ...PUBLIC_CARD,
+      hook: big(60),
+      does: Array.from({ length: 4 }, () => ({ trigger: big(60), result: big(60) })),
+      verified: Array.from({ length: 4 }, () => big(90)),
+      good_for: [big(60), big(60), big(60)],
+      not_for: [big(60), big(60), big(60)],
+      cautions: [big(60), big(60), big(60)],
+      usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: big(300), basis: "source" as const }))
+    };
+    const alone = Array.from(formatPublicCardHtml(publicCard)).length;
+    expect(alone).toBeGreaterThan(3200);
+    expect(alone).toBeLessThanOrEqual(3800);
+    const out = formatResult({
+      ...base, status: "pending", publicCard,
+      summary: "摘".repeat(300),
+      summaryPoints: [{ label: "定位", text: "要点甲".repeat(60) }, { label: "用法", text: "要点乙".repeat(60) }]
+    });
+    expect(Array.from(out.text).length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(out.text).toContain("总结：" + "摘".repeat(300));
+    expect(out.text).toContain("要点甲");
+    expect(out.text).toContain("要点乙");
+    expect(out.text).toContain("验证结论");
+    expect(out.text).not.toContain("<b>用法</b>\n[原文]");
   });
 });

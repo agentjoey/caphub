@@ -6,6 +6,7 @@ import { DeepAnalysisSection } from "../../../../components/capability/deep-anal
 import { OpenQuestions } from "../../../../components/capability/open-questions";
 import { OverlapNotice } from "../../../../components/capability/overlap-notice";
 import { PlaybookView, playbookHasContent, repoUrl } from "../../../../components/capability/playbook-view";
+import { PublicCard } from "../../../../components/capability/public-card";
 import { ScoreBadge } from "../../../../components/capability/score-badge";
 import { SourceFacts } from "../../../../components/capability/source-facts";
 import { SourcePrompts } from "../../../../components/capability/source-prompts";
@@ -87,6 +88,8 @@ export default async function MiniDetailPage({ params }: { params: Promise<{ id:
           <VerdictBadge verdict={detail.verdict} verdictBy={detail.verdictBy} locale={locale} /> · {format(dict.detail.createdAt, { date: formatDateTime(detail.createdAt, locale) })}
         </p>
       </div>
+
+      <PublicCard card={detail.publicCard} locale={locale} />
 
       {hasDeepAnalysis && deepAnalysisSection}
 

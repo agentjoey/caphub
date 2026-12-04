@@ -62,7 +62,7 @@ describe("member items isolation", () => {
     const row = { itemId: "itm_1", title: "T", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null };
     const calls: Array<{ text: string; values: unknown[] }> = [];
     const pool = { query: async (text: string, values: unknown[]) => { calls.push({ text, values }); return { rows: [row] }; } } as never;
-    expect(await getMemberItemCard(pool, "mem_x", "itm_1")).toEqual(row);
+    expect(await getMemberItemCard(pool, "mem_x", "itm_1")).toEqual({ ...row, publicCard: null });
     expect(calls[0].text).toMatch(/mi\.id = \$2/);
     expect(calls[0].text).toMatch(/e\.summary_points/);
     expect(calls[0].values).toEqual(["mem_x", "itm_1"]);
@@ -114,5 +114,16 @@ describe("member items isolation", () => {
     expect(calls[0].values).toEqual(["mem_other", "itm_1"]);
     const ok = recorder(1);
     expect(await deleteMemberItem(ok.pool, "mem_x", "itm_1")).toBe(true);
+  });
+
+  it("getMemberItemCard exposes the stored public card, or null for old / malformed data", async () => {
+    const card = { hook: "h", does: [{ trigger: "a", result: "b" }, { trigger: "c", result: "d" }], verified: ["v"], good_for: ["g"], not_for: ["n"], setup: "ready" };
+    const row = { itemId: "itm_1", title: "T", type: "skill", summary: null, summaryPoints: null, sourceUrl: null };
+    const make = (c: unknown) => ({ query: async () => ({ rows: [{ ...row, card: c }] }) }) as never;
+    expect((await getMemberItemCard(make({ public_card: card }), "mem_x", "itm_1"))?.publicCard?.hook).toBe("h");
+    expect((await getMemberItemCard(make({}), "mem_x", "itm_1"))?.publicCard).toBeNull();
+    expect((await getMemberItemCard(make({ public_card: { hook: 1 } }), "mem_x", "itm_1"))?.publicCard).toBeNull();
+    expect((await getMemberItemCard(make(null), "mem_x", "itm_1"))?.publicCard).toBeNull();
+    expect(await getMemberItemCard({ query: async () => ({ rows: [] }) } as never, "mem_x", "itm_1")).toBeNull();
   });
 });

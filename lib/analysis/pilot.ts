@@ -13,8 +13,8 @@ import { mergeSourceFacts } from "./enrich";
 import type { Material } from "./material";
 import { budgetFor, extractMaterial, loadCapture, loadMaterial, runSearch, TIMEOUTS, type CaptureRow, type PipelineDeps } from "./pipeline";
 import { collectPrompts } from "./prompt-locate";
-import { reasonPrompt, searchQuery } from "./prompts";
-import { cardSchemaFor, loadScenarios } from "./scenarios";
+import { pilotReasonPrompt, searchQuery } from "./prompts";
+import { loadScenarios, pilotCardSchemaFor } from "./scenarios";
 import { runStructured, withTimeout } from "./structured";
 
 /** R5: a hit entity's source facts are refreshed when older than this. */
@@ -152,8 +152,18 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     return item;
   };
 
-  const attachHit = async (found: Hit): Promise<PilotResult> => {
-    const item = await withLeaseTransaction(deps.pool, lease, signal, (db) => attach(db, found.entityId, found.method, found.score));
+  const attachHit = async (found: Hit, publicCard?: Record<string, unknown>): Promise<PilotResult> => {
+    const item = await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
+      // A post-analysis hit already paid for a public card; an older entity without one adopts it.
+      // Never overwrites an existing public_card.
+      if (publicCard) {
+        await db.query(
+          "UPDATE caphub_v2.entities SET card = jsonb_set(card, '{public_card}', $2::jsonb), updated_at = now() WHERE id = $1 AND NOT (card ? 'public_card')",
+          [found.entityId, jsonStringifyStripNul(publicCard)]
+        );
+      }
+      return attach(db, found.entityId, found.method, found.score);
+    });
     console.log(JSON.stringify({ runId: lease.runId, step: "match", method: found.method, entityId: found.entityId }));
     // R5, fire-and-forget: the reply never waits for the refresh (it has its own timeout and
     // writes through the pool, not the lease).
@@ -174,18 +184,36 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   if (!scenarios.length) throw new Error("no scenarios configured in caphub_v2.scenarios; cannot run reason step");
   const card = await runStructured({
     pool: deps.pool, runId: lease.runId, step: "reason", call: deps.reason,
-    prompt: reasonPrompt({ material, extraction, sources: search.sources, similar: [], existingTags: [], scenarios }),
-    schemaName: "capability_card", schema: cardSchemaFor(scenarios.map((s) => s.slug), undefined, []),
+    prompt: pilotReasonPrompt({ material, extraction, sources: search.sources, scenarios }),
+    schemaName: "pilot_card", schema: pilotCardSchemaFor(scenarios.map((s) => s.slug)),
     budget, timeoutMs: TIMEOUTS.reason, signal
   });
+  // R5: a capture that has nothing to do with AI is dropped before any embedding or write, so
+  // it leaves no entity, item or verification event. The run itself still counts toward the quota.
+  if (!card.ai_related) {
+    // A forced re-run is the member rejecting an entity: the reply says nothing is saved, so the
+    // item that still points at the rejected entity goes too. A plain non-AI run writes nothing.
+    if (forceNew) {
+      await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
+        await db.query(
+          "UPDATE caphub_v2.member_items SET deleted_at = now() WHERE capture_id = $1 AND member_id = $2 AND deleted_at IS NULL",
+          [lease.captureId, capture.member_id]
+        );
+      });
+    }
+    throw Object.assign(new Error("NOT_AI_RELATED"), { code: "NOT_AI_RELATED" });
+  }
   const found = collectPrompts({ material, extraction, locators: card.prompt_locators });
 
+  // R6: the public card is stored scrubbed, with ai_related beside its fields.
+  const publicCard = { ...scrubDeep(card.public_card), ai_related: true };
   const content: EntityContent = {
     title: scrubOwnerRefs(card.title), type: card.type, summary: scrubOwnerRefs(card.summary),
     summaryPoints: scrubDeep(card.summary_points), playbook: scrubDeep(card.playbook),
     // Verbatim prompts come from the submission itself, never from the model.
     prompts: found.prompts,
-    sourceUrl: card.source_url, sourceFacts: scrubDeep(card.source_facts)
+    sourceUrl: card.source_url, sourceFacts: scrubDeep(card.source_facts),
+    card: { public_card: publicCard }
   };
   const entityAnchors = newEntityAnchors(capture, extraction, card);
   const chosen = scenarios.filter((s) => card.scenarios.includes(s.slug));
@@ -211,7 +239,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     } catch (error) {
       console.warn(`pilot: post-analysis match failed, creating a new entity (${error instanceof Error ? error.message : String(error)})`);
     }
-    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score });
+    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score }, publicCard);
   }
 
   // Entity creation and its first reference commit together: the orphan-entity purge would

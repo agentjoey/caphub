@@ -2,13 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import type { CanonicalResult } from "./canonical";
 import { runPilotPipeline, type PilotDeps } from "./pilot";
 
+const publicCard = {
+  hook: "一句话说明", does: [{ trigger: "你说 A", result: "它做 B" }, { trigger: "你说 C", result: "它做 D" }, { trigger: "你说 E", result: "它做 F" }],
+  verified: ["官方仓库在 GitHub"], good_for: ["新手"], not_for: ["专家"], setup: "ready", cautions: [], usage: []
+};
 const card = {
   title: "Foo 工具（SKL-0157）", type: "skill", summary: "与 SKL-0157 类似的 s",
   summary_points: [{ label: "l1", text: "像 TOL-0012" }, { label: "l2", text: "t2" }, { label: "l3", text: "t3" }],
   signals: ["a", "b"], suggested_verdict: "keep", suggested_reason: "r",
   confidence: 0.9, usage: "integrate", playbook: { kind: "integrate", install: [], repo: null }, tags: ["x"],
   source_url: "https://github.com/acme/widget",
-  scenarios: ["coding"], score: 4, score_reason: "r", source_facts: {}, overlap: { relation: "none", target: null, reason: "" }
+  scenarios: ["coding"], score: 4, score_reason: "r", source_facts: {}, overlap: { relation: "none", target: null, reason: "" },
+  public_card: publicCard, ai_related: true
 };
 const extraction = { what: "a widget tool", visible_text: "", commands: [], prompts: [], source_hints: [] as string[], questions: [] };
 
@@ -44,10 +49,13 @@ function deps(kind: Kind, opts: {
   /** fetchCanonical waits for this before answering. */
   canonicalGate?: Promise<void>;
   text?: string;
+  /** Overrides the reason step's card. */
+  reasonCard?: unknown;
 } = {}) {
   const calls: string[] = [];
   const sql: Array<{ text: string; values: unknown[]; client?: boolean }> = [];
   let reasonPromptSeen = "";
+  let reasonSchemaName = "";
   let embedDocumentText = "";
   const query = async (text: string, values: unknown[] = []) => {
     sql.push({ text, values });
@@ -116,7 +124,7 @@ function deps(kind: Kind, opts: {
     search: { provider: "tavily", model: "s", search: async () => { calls.push("search"); return { value: { sources: [] }, usage: { inputTokens: 0, outputTokens: 0 } }; } },
     reason: {
       provider: "deepseek", model: "d",
-      invoke: async (input: { prompt: string }) => { calls.push("reason"); reasonPromptSeen = input.prompt; return { value: card, usage: { inputTokens: 1, outputTokens: 1 } }; }
+      invoke: async (input: { prompt: string; schemaName: string }) => { calls.push("reason"); reasonPromptSeen = input.prompt; reasonSchemaName = input.schemaName; return { value: opts.reasonCard ?? card, usage: { inputTokens: 1, outputTokens: 1 } }; }
     },
     material: {
       ocr: async () => "",
@@ -139,7 +147,7 @@ function deps(kind: Kind, opts: {
       return opts.canonical ?? null;
     }
   };
-  return { d, calls, sql, reasonPrompt: () => reasonPromptSeen, embedDocumentText: () => embedDocumentText };
+  return { d, calls, sql, reasonPrompt: () => reasonPromptSeen, reasonSchemaName: () => reasonSchemaName, embedDocumentText: () => embedDocumentText };
 }
 
 async function withPng(d: PilotDeps) {
@@ -197,7 +205,7 @@ describe("runPilotPipeline", () => {
   });
 
   it("miss: runs vision, search and reason with no owner library context, then creates the entity in the same transaction as the item", async () => {
-    const { d, calls, sql, reasonPrompt, embedDocumentText } = deps("image", {
+    const { d, calls, sql, reasonPrompt, reasonSchemaName, embedDocumentText } = deps("image", {
       extractionValue: { ...extraction, source_hints: ["https://example.org/tool/page"] }
     });
     await withPng(d);
@@ -207,8 +215,7 @@ describe("runPilotPipeline", () => {
     expect(calls).toEqual(["vision", "search", "reason", "embedDocument"]);
     expect(reasonPrompt()).not.toContain("SKL-");
     expect(reasonPrompt()).not.toContain("库里已有的相似能力");
-    expect(reasonPrompt()).toContain("库里没有相似能力");
-    expect(reasonPrompt()).toContain("已有标签（优先复用，找到贴切的就不要新造）：（空）");
+    expect(reasonSchemaName()).toBe("pilot_card");
     // Owner library is never read: the only capabilities references are match.ts's liveness checks.
     for (const q of find(sql, "caphub_v2.capabilities")) {
       for (const use of q.text.matchAll(/caphub_v2\.capabilities\s+(\w+\s+\w+\s+\w+\.\w+)/g)) {
@@ -223,6 +230,7 @@ describe("runPilotPipeline", () => {
     expect(entity.values[1]).toBe("Foo 工具");
     expect(entity.values[4]).toBe("与 类似的 s");
     expect(String(entity.values[5])).not.toContain("TOL-");
+    expect(JSON.parse(String(entity.values[3]))).toEqual({ public_card: { ...publicCard, ai_related: true } });
     expect(entity.values[8]).toBe("https://github.com/acme/widget");
     expect(entity.values[10]).toBe("[0.3,0.4]");
     expect(embedDocumentText()).toContain("Foo 工具");
@@ -236,6 +244,38 @@ describe("runPilotPipeline", () => {
     expect(find(sql, "entity_mismatches")).toEqual([]);
     // Same transaction: one BEGIN/COMMIT around entity + item + verification.
     expect(sql.filter((q) => q.text === "BEGIN")).toHaveLength(1);
+  });
+
+  it("miss: the reason prompt is the pilot prompt, not the owner one", async () => {
+    const { d, reasonPrompt } = deps("text", { text: "一个新工具" });
+    await run(d);
+    expect(reasonPrompt()).toContain("ai_related");
+    expect(reasonPrompt()).toContain("public_card");
+    expect(reasonPrompt()).not.toContain("库里没有相似能力");
+  });
+
+  it("not AI related: fails with NOT_AI_RELATED before any embedding or write", async () => {
+    const { d, calls, sql } = deps("image", { reasonCard: { ...card, ai_related: false } });
+    await withPng(d);
+    await expect(run(d)).rejects.toMatchObject({ code: "NOT_AI_RELATED" });
+    expect(calls).toEqual(["vision", "search", "reason"]);
+    for (const table of ["entities", "entity_anchors", "member_items", "verification_events"]) {
+      expect(find(sql, `INSERT INTO caphub_v2.${table}`)).toEqual([]);
+    }
+    expect(sql.some((q) => q.text === "BEGIN")).toBe(false);
+  });
+
+  it("forced re-run that is not AI related: soft-deletes the member's item for this capture, then fails with NOT_AI_RELATED", async () => {
+    const { d, calls, sql } = deps("image", { forceNew: true, rejectEntityId: "ent_old", queryThreshold: 0.8, reasonCard: { ...card, ai_related: false } });
+    await withPng(d);
+    await expect(run(d)).rejects.toMatchObject({ code: "NOT_AI_RELATED" });
+    expect(calls).toEqual(["vision", "search", "reason"]);
+    const del = find(sql, "UPDATE caphub_v2.member_items SET deleted_at = now()");
+    expect(del).toHaveLength(1);
+    expect(del[0].values).toEqual([LEASE.captureId, "mem_p"]);
+    for (const table of ["entities", "entity_anchors", "member_items", "verification_events"]) {
+      expect(find(sql, `INSERT INTO caphub_v2.${table}`)).toEqual([]);
+    }
   });
 
   it("a failing pre-analysis vector match only warns and falls through to the full analysis", async () => {
@@ -454,6 +494,26 @@ describe("runPilotPipeline", () => {
       expect(insert.client).toBe(true);
       expect(insert.values.slice(2)).toEqual(["ent_old", "cap_p", "vector", 0.97]);
       expect(find(sql, "SELECT source_url, source_facts FROM caphub_v2.entities")[0].values[0]).toBe("ent_old");
+    });
+
+    it("fills the hit entity's public card inside the attach transaction, guarded so an existing one is never overwritten", async () => {
+      const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
+      await run(d);
+      await settle();
+      const fill = find(sql, "jsonb_set(card, '{public_card}'")[0];
+      expect(fill.client).toBe(true);
+      expect(fill.text).toContain("NOT (card ? 'public_card')");
+      expect(fill.values[0]).toBe("ent_old");
+      expect(JSON.parse(String(fill.values[1]))).toEqual({ ...publicCard, ai_related: true });
+      const order = sql.map((q) => q.text);
+      expect(order.indexOf(fill.text)).toBeLessThan(order.findIndex((t) => t.includes("INSERT INTO caphub_v2.member_items")));
+    });
+
+    it("a pre-analysis hit generates no card, so it fills nothing", async () => {
+      const { d, sql } = deps("text", { text: "a note about some tool", queryThreshold: 0.8, vector: { id: "ent_v", score: 0.91 } });
+      await run(d);
+      await settle();
+      expect(find(sql, "jsonb_set(card, '{public_card}'")).toEqual([]);
     });
 
     it("creates a new entity when nothing clears the doc threshold", async () => {

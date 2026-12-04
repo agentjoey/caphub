@@ -8,6 +8,7 @@ import { DeepAnalysisSection } from "../../../../components/capability/deep-anal
 import { OpenQuestions } from "../../../../components/capability/open-questions";
 import { OverlapNotice } from "../../../../components/capability/overlap-notice";
 import { PlaybookView, playbookHasContent, repoUrl } from "../../../../components/capability/playbook-view";
+import { PublicCard } from "../../../../components/capability/public-card";
 import { ScoreBadge } from "../../../../components/capability/score-badge";
 import { SourceFacts } from "../../../../components/capability/source-facts";
 import { SourcePrompts } from "../../../../components/capability/source-prompts";
@@ -139,6 +140,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         {/* Reading column: open sections on a rule, not a stack of boxes; 怎么用 is the one boxed
             block, because it's what a visit is usually for. */}
         <div className="detail-main">
+          <PublicCard card={detail.publicCard} locale={locale} />
           {hasDeepAnalysis && deepAnalysisSection}
           {(detail.summaryPoints ?? []).length > 0 && (
             <section className="panel detail-points">

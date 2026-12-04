@@ -103,6 +103,7 @@ function toDecidedCardInput(row: CapabilityRow, scenarioLabel: Map<string, strin
     score: row.score,
     scoreReason: row.scoreReason,
     deepAnalyzed: row.hasDeepAnalysis,
+    publicCard: row.publicCard,
     updatedAt: row.updatedAt
   };
 }

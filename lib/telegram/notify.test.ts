@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TelegramError } from "./errors";
+import { PUBLIC_CARD } from "./public-card.fixture";
 import { runNotifyTick, type NotifyTickDeps } from "./notify";
 
 const SCENARIO_ROWS = [
@@ -560,5 +561,21 @@ describe("runNotifyTick — pilot push", () => {
   it("stays idle when neither side has anything to push", async () => {
     const { pool } = poolWithPilotRun([]);
     expect(await runNotifyTick({ pool, api: fakeApi(), ownerChatId: 1000 }, new AbortController().signal)).toBe("idle");
+  });
+
+  it("selects public_card and renders it; bad jsonb renders as the old card", async () => {
+    const good = fakePool([candidateRow({ id: "cab_pc", publicCard: PUBLIC_CARD })]);
+    const goodApi = fakeApi();
+    await runNotifyTick({ pool: good.pool, api: goodApi, ownerChatId: 1000 }, new AbortController().signal);
+    expect(good.calls.some((c) => c.text.includes("cb.public_card"))).toBe(true);
+    expect((goodApi.edited as Array<{ text: string }>)[0].text).toContain("让 AI 自己写周报");
+
+    const bad = fakePool([candidateRow({ id: "cab_bad", publicCard: { hook: 1 } })]);
+    const badApi = fakeApi();
+    await runNotifyTick({ pool: bad.pool, api: badApi, ownerChatId: 1000 }, new AbortController().signal);
+    const none = fakePool([candidateRow({ id: "cab_bad" })]);
+    const noneApi = fakeApi();
+    await runNotifyTick({ pool: none.pool, api: noneApi, ownerChatId: 1000 }, new AbortController().signal);
+    expect((badApi.edited as Array<{ text: string }>)[0].text).toBe((noneApi.edited as Array<{ text: string }>)[0].text);
   });
 });

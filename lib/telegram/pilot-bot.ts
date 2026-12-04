@@ -207,7 +207,7 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
   const item = await restoreDuplicateItem(deps.pool, member.id, result.captureId);
   if (item) {
     const card = (await getMemberItemCard(deps.pool, member.id, item.id))
-      ?? { itemId: item.id, title: item.title, type: item.type, summary: null, summaryPoints: null, sourceUrl: null };
+      ?? { itemId: item.id, title: item.title, type: item.type, summary: null, summaryPoints: null, sourceUrl: null, publicCard: null };
     const { text, replyMarkup } = formatPilotCard(card);
     await send(deps, update, text, replyMarkup);
     return { kind: "restored", itemId: item.id };
