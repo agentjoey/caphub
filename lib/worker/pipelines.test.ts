@@ -15,6 +15,8 @@ function config(tavilyApiKey?: string): Config {
     access: { aud: "aud", teamDomain: "team" },
     pipeline: "minimax",
     verdictAutoThreshold: 0.8,
+    entityMatchDocThreshold: 0.96,
+    entityMatchQueryThreshold: null,
     analysisEnabled: true,
     retentionEnabled: true,
     geminiVideoModel: "gemini-3.8-flash"

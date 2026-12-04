@@ -26,6 +26,8 @@ const envSchema = z.object({
   CF_ACCESS_TEAM_DOMAIN: optional,
   PIPELINE: z.enum(["minimax", "mixed", "minimax_tavily"]).default("minimax"),
   VERDICT_AUTO_THRESHOLD: z.coerce.number().min(0).max(1).default(0.8),
+  ENTITY_MATCH_DOC_THRESHOLD: z.preprocess(unsetIfEmpty, z.coerce.number().min(0).max(1).default(0.96)),
+  ENTITY_MATCH_QUERY_THRESHOLD: z.preprocess(unsetIfEmpty, z.coerce.number().min(0).max(1).optional()),
   ANALYSIS_ENABLED: boolTrue,
   RETENTION_ENABLED: boolTrue,
   TELEGRAM_ENABLED: bool
@@ -48,6 +50,8 @@ export interface Config {
   access?: { aud: string; teamDomain: string };
   pipeline: Pipeline;
   verdictAutoThreshold: number;
+  entityMatchDocThreshold: number;
+  entityMatchQueryThreshold: number | null;
   analysisEnabled: boolean;
   retentionEnabled: boolean;
   geminiVideoModel: string;
@@ -95,6 +99,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ro
     access: e.CF_ACCESS_AUD && e.CF_ACCESS_TEAM_DOMAIN ? { aud: e.CF_ACCESS_AUD, teamDomain: e.CF_ACCESS_TEAM_DOMAIN } : undefined,
     pipeline: e.PIPELINE,
     verdictAutoThreshold: e.VERDICT_AUTO_THRESHOLD,
+    entityMatchDocThreshold: e.ENTITY_MATCH_DOC_THRESHOLD,
+    entityMatchQueryThreshold: e.ENTITY_MATCH_QUERY_THRESHOLD ?? null,
     analysisEnabled: e.ANALYSIS_ENABLED,
     retentionEnabled: e.RETENTION_ENABLED,
     geminiVideoModel: e.GEMINI_VIDEO_MODEL

@@ -16,6 +16,17 @@ describe("loadConfig", () => {
     expect(c.analysisEnabled).toBe(true);
     expect(c.telegram.enabled).toBe(false);
   });
+  it("parses entity match thresholds", () => {
+    const d = loadConfig(worker, "worker");
+    expect(d.entityMatchDocThreshold).toBe(0.96);
+    expect(d.entityMatchQueryThreshold).toBeNull();
+    const c = loadConfig({ ...worker, ENTITY_MATCH_DOC_THRESHOLD: "0.9", ENTITY_MATCH_QUERY_THRESHOLD: "0.8" }, "worker");
+    expect(c.entityMatchDocThreshold).toBe(0.9);
+    expect(c.entityMatchQueryThreshold).toBe(0.8);
+    expect(loadConfig({ ...worker, ENTITY_MATCH_QUERY_THRESHOLD: "" }, "worker").entityMatchQueryThreshold).toBeNull();
+    expect(() => loadConfig({ ...worker, ENTITY_MATCH_DOC_THRESHOLD: "1.5" }, "worker")).toThrow();
+    expect(() => loadConfig({ ...worker, ENTITY_MATCH_QUERY_THRESHOLD: "-0.1" }, "worker")).toThrow();
+  });
   it("rejects non-https s3 endpoint", () => {
     expect(() => loadConfig({ ...worker, S3_ENDPOINT: "http://x" }, "worker")).toThrow();
   });
