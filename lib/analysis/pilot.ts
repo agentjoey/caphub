@@ -25,6 +25,8 @@ export const FACTS_REFRESH_TIMEOUT_MS = 10_000;
 export interface PilotDeps extends PipelineDeps {
   /** Query-vs-entity cosine threshold; null disables vector matching (R3). */
   queryThreshold: number | null;
+  /** Card-to-card cosine threshold for the post-analysis dedupe (owner path's entityMatchDocThreshold). */
+  docThreshold: number;
   /** R5 refresh fetch; defaults to canonical.ts's fetchCanonical. Injected for tests. */
   fetchCanonical?: (url: string, signal: AbortSignal) => Promise<CanonicalResult>;
 }
@@ -143,8 +145,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     return item;
   };
 
-  if (hit) {
-    const found = hit;
+  const attachHit = async (found: Hit): Promise<PilotResult> => {
     const item = await withLeaseTransaction(deps.pool, lease, signal, (db) => attach(db, found.entityId, found.method, found.score));
     console.log(JSON.stringify({ runId: lease.runId, step: "match", method: found.method, entityId: found.entityId }));
     // R5, fire-and-forget: the reply never waits for the refresh (it has its own timeout and
@@ -153,7 +154,9 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
       console.warn(JSON.stringify({ runId: lease.runId, entityId: found.entityId, factsRefreshFailed: error instanceof Error ? error.message : String(error) }));
     });
     return { entityId: found.entityId, itemId: item.id, method: found.method };
-  }
+  };
+
+  if (hit) return attachHit(hit);
 
   // Miss: full analysis without any owner-library context (R4).
   material ??= await loadMaterial(deps, capture, signal);
@@ -190,6 +193,18 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     } catch (error) {
       console.warn(`pilot: entity embedding threw, storing the entity without one (${error instanceof Error ? error.message : String(error)})`);
     }
+  }
+
+  // The pre-analysis query match rarely catches duplicates, so compare the finished card with
+  // live entities before creating one. A miss or an error falls through to creation.
+  if (embedding) {
+    let v: { entityId: string; score: number } | null = null;
+    try {
+      v = await matchVector(deps.pool, embedding, deps.docThreshold, { excludeEntityIds });
+    } catch (error) {
+      console.warn(`pilot: post-analysis match failed, creating a new entity (${error instanceof Error ? error.message : String(error)})`);
+    }
+    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score });
   }
 
   // Entity creation and its first reference commit together: the orphan-entity purge would

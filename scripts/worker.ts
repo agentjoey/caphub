@@ -299,7 +299,7 @@ async function main() {
             run: (lease, signal) => {
               const deps = selectPipelineDeps(pipelines, lease.pipeline);
               if (!deps) throw Object.assign(new Error(`no pipeline deps available for '${lease.pipeline}'`), { code: "PIPELINE_UNAVAILABLE" });
-              return runAnalysisLease(deps, lease, signal, config.entityMatchQueryThreshold);
+              return runAnalysisLease(deps, lease, signal, { query: config.entityMatchQueryThreshold, doc: config.entityMatchDocThreshold });
             },
             clock: () => new Date(),
             ownerToken: randomUUID,
