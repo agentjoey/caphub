@@ -53,9 +53,15 @@ function videoMetaText(meta: YouTubeMeta | null): string {
  * A video card summarises the video itself, not its topic (Joey, 2026-09-22 -- "如果只是对话题
  * 感兴趣，我会用截图来输入"). Web search still runs, but may only fill source facts and the one
  * source-credibility signal; everything describing the capability comes from the video.
+ * `fields` names the card fields bound to the video: the owner card lists its signals, the
+ * pilot card has none.
  */
-export const VIDEO_CONTENT_ONLY =
-  "这是一条视频投递：卡片记录的是这个视频本身讲了什么、演示了什么，而不是视频话题的通用介绍。title、summary、summary_points、playbook 以及除来源可信度那一条之外的 signals，只能依据「视频内容提取结果」（尤其是 content_points）与视频简介来写；不得引入视频里没有出现的功能、数据、基准、版本或观点，即使联网来源里有也不行。视频没讲到的方面就不写，不要用联网来源补全。open_questions 写视频里没说清、但对复用这个能力重要的问题。如果把这条视频定为 experience（一次具体实践的记录），playbook 必须是 { kind: \"experience\", content, when_to_use }，把视频里的做法本身写进 content；定为其他类型时按 usage 给 integrate 或 reference 形状。";
+function videoContentOnly(fields: string): string {
+  return `这是一条视频投递：卡片记录的是这个视频本身讲了什么、演示了什么，而不是视频话题的通用介绍。${fields}，只能依据「视频内容提取结果」（尤其是 content_points）与视频简介来写；不得引入视频里没有出现的功能、数据、基准、版本或观点，即使联网来源里有也不行。视频没讲到的方面就不写，不要用联网来源补全。open_questions 写视频里没说清、但对复用这个能力重要的问题。如果把这条视频定为 experience（一次具体实践的记录），playbook 必须是 { kind: "experience", content, when_to_use }，把视频里的做法本身写进 content；定为其他类型时按 usage 给 integrate 或 reference 形状。`;
+}
+
+export const VIDEO_CONTENT_ONLY = videoContentOnly("title、summary、summary_points、playbook 以及除来源可信度那一条之外的 signals");
+const PILOT_VIDEO_CONTENT_ONLY = videoContentOnly("title、summary、summary_points、playbook");
 
 /** Prompt for the video understanding call (lib/providers/gemini-video.ts): carries YouTube metadata and asks for the same shape as visionPrompt, plus content_points and key_moments. */
 export function videoPrompt(meta: YouTubeMeta | null, clipped: boolean): string {
@@ -74,56 +80,137 @@ export function searchQuery(extraction: Extraction | null, material: Material): 
   return material.kind === "text" ? material.text.slice(0, 400) : "";
 }
 
-export function reasonPrompt(input: {
-  material: Material; extraction: Extraction | null; sources: SearchResult["sources"];
-  similar: SimilarCandidate[]; existingTags: string[]; scenarios: Scenario[];
-  /** Human-edited suggestion fields, passed as hard constraints so the generated playbook fits. */
-  pinnedType?: CapabilityType | null;
-  pinnedUsage?: "integrate" | "reference" | null;
-}): string {
+/**
+ * Instructions for the plain-language public card (A1-4, ruling R4) and the top-level
+ * `ai_related` flag. One string, sent by both `reasonPrompt` and `pilotReasonPrompt`, so the
+ * owner's cards and the pilot's archives are written to the same standard. Length targets are
+ * the prompt targets from R1, tighter than `publicCardSchema`'s caps.
+ */
+export const PUBLIC_CARD_INSTRUCTIONS = [
+  "public_card 是给不懂技术的普通人看的说明卡，读者可能刚开始接触 AI。全部用大白话，像跟朋友解释一样，不用行话；少用英文缩写（如 CLI、MCP、repo、agent），非用不可时顺手用几个字说明它是什么。只写这个东西本身，不写你是怎么分析的。除安装命令和提示词原文外，一律用中文。各字段：",
+  "hook：一句话说清它能帮人做成什么事、为什么值得一试，不超过 40 字，不必重复名字。",
+  "does：恰好 3 条 { trigger, result }，各不超过 40 字，写普通人真会遇到的具体场景，不要抽象概括。按类型写：skill / plugin 写成「你说……它做……」（trigger 是你对它说的话或做的事，result 是它替你做的事）；tool / model 写成「输入……得到……」（trigger 是你交给它的东西，result 是你拿到的东西）；prompt 写成「什么时候用 → 得到什么」（trigger 是使用时机，result 是得到的结果）；experience 写成「情境 → 做法」（trigger 是遇到的情境，result 是该怎么做）；other 选最贴近的一种写法。",
+  "verified：1–4 条能核实的事实，每条只讲一件事，不超过 45 字，例如有没有官方仓库或官网、最近是否还在更新、是否收费或要自己申请密钥（API key）、原文有没有给出用法。只写能从「原始输入」、提取结果或「联网来源」里核实的事实，查不到就不写，不许猜，也不要把推测写成事实；没有别的可写时，至少写一条原文有没有给出用法。",
+  "good_for / not_for：各 1–2 条，每条不超过 40 字，写什么样的人、在什么情况下适合用 / 不适合用。",
+  "setup：装好或打开就能直接用填 ready；要注册账号、申请密钥、改配置文件或自己部署才能用填 config。",
+  "cautions：0–3 条用之前该知道的事（如要付费、要上传个人资料、只支持某个平台），每条不超过 40 字；没有就给空数组，不要硬凑。",
+  "usage：0–6 条上手步骤，按先后顺序。kind 填 install（安装命令）、prompt（可以直接复制发给 AI 的话）或 step（一步操作说明，用大白话写）；text 每条不超过 300 字，放不下的长提示词不要收。每条都必须标 basis：只有「原始输入」、提取结果或「联网来源」里原样给出的内容才标 source；你自己写的、改写的、翻译的、补全的或合并的，一律标 inferred；拿不准就标 inferred。",
+  "ai_related（顶层字段，不放在 public_card 里）：内容与 AI 有关（模型、agent、提示词、AI 工具或 AI 玩法）填 true，否则填 false。"
+].join("\n");
+
+/** On a video, the public card follows the same video-only rule as the rest of the card; only `verified` may draw on web sources. */
+const PUBLIC_CARD_VIDEO_ONLY = "这是一条视频投递：public_card 里除 verified 之外的字段同样只能依据视频内容来写，verified 可以用联网来源核实。";
+
+type ReasonMaterial = { material: Material; extraction: Extraction | null; sources: SearchResult["sources"] };
+
+/**
+ * The input sections both reason prompts share: raw input, extraction, video notes and web
+ * sources. The owner card carries `signals`, so its video notes point there; the pilot card has
+ * none, so its notes name pilot fields instead.
+ */
+function materialSections(input: ReasonMaterial, audience: "owner" | "pilot"): string[] {
+  const owner = audience === "owner";
+  const isVideo = input.material.kind === "video";
   const materialText = input.material.kind === "text" ? input.material.text
     : input.material.kind === "url" ? `URL: ${input.material.url}\n页面正文：${input.material.text ?? "（抓取失败）"}`
     : input.material.kind === "video" ? `YouTube 视频：${input.material.url}\n${videoMetaText(input.material.meta)}`
     : `（图片，见视觉提取结果）`;
   const videoClipped = input.material.kind === "video" && (input.material.meta?.durationSec ?? 0) > VIDEO_CLIP_SEC;
-  const extractionText = input.material.kind === "video"
-    ? (input.extraction ? `视频内容提取结果：\n${JSON.stringify(input.extraction)}` : `视频内容未能读取：只能依据标题与简介判断，必须在 signals 里写一条「视频未能读取，仅依据标题与简介」。`)
+  const extractionText = isVideo
+    ? (input.extraction
+      ? `视频内容提取结果：\n${JSON.stringify(input.extraction)}`
+      : `视频内容未能读取：只能依据标题与简介判断，${owner ? "必须在 signals 里写一条「视频未能读取，仅依据标题与简介」。" : "不要猜视频里讲了什么，并在 public_card.cautions 里写一条「视频没能读取，只看了标题和简介」。"}`)
     : input.extraction ? `视觉提取结果：\n${JSON.stringify(input.extraction)}` : "";
+  const videoSourcesNote = owner ? "；视频投递：只能用于 source_facts 和那条来源可信度 signal" : "；视频投递：只能用于 source_facts 和 public_card.verified";
+  return [
+    `原始输入：\n${materialText}`,
+    extractionText,
+    videoClipped ? `视频超过 90 分钟，只分析了前 90 分钟${owner ? "，必须在 signals 里写明这一点" : ""}。` : "",
+    isVideo ? (owner ? VIDEO_CONTENT_ONLY : PILOT_VIDEO_CONTENT_ONLY) : "",
+    input.sources.length
+      ? `联网来源（已截断${isVideo ? videoSourcesNote : ""}）：\n${input.sources.map((s, i) => `[${i + 1}] ${s.title} ${s.url}\n${s.content}`).join("\n\n")}`
+      : "联网来源：无"
+  ];
+}
+
+function scenariosSection(scenarios: Scenario[]): string {
+  return `候选应用场景（slug（中文名：关键词…））：${scenariosPromptList(scenarios)}`;
+}
+
+// The card-field instruction, in the pieces the two prompts share. The owner prompt joins them
+// with its triage fields (signals, verdict, confidence) and tag reuse; the pilot prompt without.
+const CARD_SUMMARY_INSTRUCTION = "请输出 CapabilityCard：title ≤ 30 字的一句话；type；summary 是引子——一句话（≤ 120 字）说明这个能力是什么，不展开细节，细节交给 summary_points；summary 只写关于能力的事实性描述，绝不能复述你是怎么分析/核实的，禁止出现「经联网核实」「未直接证实」「待实测」这类过程叙述占据正文；";
+const SUMMARY_POINTS_INSTRUCTION = "summary_points 给 3–5 条 `{ label, text }`：label 是不超过 8 字的短标签（如「定位」「适用场景」「限制」「用法」），text 是不超过 60 字的一句说明句，呈现为 `**label。** text` 的效果；每条只讲一件事——它解决什么问题、怎么用、适合谁、边界/局限在哪等，绝不能把一整段话塞进一条 point，也不能让多条 point 重复同一件事；这部分承接 summary 留白的细节，合起来才是完整的能力说明；";
+const OWNER_TRIAGE_INSTRUCTION = "signals 给 2–3 条价值信号，其中恰好一条专门讲来源可信度/是否已核实，其余讲解决什么场景、与库内谁重叠等；suggested_verdict 与 suggested_reason；confidence 是你对该建议的把握（0–1）；";
+const PLAYBOOK_INSTRUCTION = "usage 在 integrate（可直接拿来用）与 reference（只作参考借鉴，不直接拿来用）之间选；prompt 原文由系统单独保存，不要在 summary、summary_points、playbook 里复述提示词原文；playbook 按 usage/type 给可执行内容：integrate 给 install 命令、repo，以及 usage_prompt：非 prompt 类型可给一条可直接发给 agent 的调用示例（这是你写的示例，不是投递原文；没有合适的就填 null），prompt 类型必须填 null；reference 给借鉴要点；experience 类型必须把核心内容本身写进 content；";
+function tagsInstruction(reuseExisting: boolean): string {
+  return `tags 给 1–6 个标签，每个必须是英文小写单词或用连字符连接的短语（如 web-scraping、time-series），不能是中文，不能是空格分隔的多词（"Web Scraping" 不合法，要写成 web-scraping），也不能是 ${RESERVED_TAGS.join("、")} 这类类型/用途词；${reuseExisting ? "已有贴切的标签要复用，不要为同一含义新造近义词；" : ""}当能力的接入方式明确时，必须使用这四个固定标签中的一个或多个（${INTERFACE_TAGS.join("、")}），不要自造近义词（例如 mcp-server、python-library、cli-tool、skill 都不允许）；接入方式标签与主题标签共用 1–6 个标签的名额，不额外增加数量；`;
+}
+const SCENARIOS_AND_SOURCE_URL_INSTRUCTION = "scenarios 从候选应用场景的 slug 中选出 1–3 个这个能力最可能被用在的应用场景，按贴切程度排列，只能用给出的 slug，不要自造；source_url 给最可信的来源链接或 null。";
+
+function promptLocatorsSection(kind: Material["kind"]): string {
+  return kind === "image"
+    ? "prompt_locators 给空数组：截图里的提示词原文已由视觉提取单独保存。"
+    : kind === "video"
+      ? "prompt_locators 给空数组：视频里的提示词原文已由视频提取单独保存。"
+      : "prompt_locators 标出「原始输入」里每一条完整提示词原文的位置，每条一项、按出现顺序，最多列出 20 条：start 是这条提示词开头约 20 个字，end 是结尾约 20 个字，二者都必须从原始输入里逐字照抄（包括标点与空格，不翻译、不改写）；原始输入里没有提示词就给空数组。";
+}
+
+const OPEN_QUESTIONS_INSTRUCTION = "open_questions 列出 0–3 条你看了当前输入后仍无法确定、需要进一步核实的问题，每条不超过 30 字；每条必须是关于这个能力本身的问题（例如「是否需要登录才能用」「免费额度上限是多少」「导出格式有哪些」），不能是关于这次分析过程本身的问题；这些问题会成为下一轮补充调研的检索目标，没有疑问就留空数组，不要为了填满而硬凑。";
+const SOURCE_FACTS_INSTRUCTION = "source_facts 是关于来源的客观事实（repo_url、stars、last_update、license、homepage），只能填写「联网来源」中明确写出的内容；某一项在来源里没有明确出现就留空（不要填、不要猜），禁止推测 star 数与更新时间（last_update）这类你不确定的数字或日期；如果联网来源为空或完全没提到这些事实，source_facts 整体留空对象即可。as_of 填写你依据的来源信息的日期（若来源本身没有日期，可留空）。";
+
+function publicCardSections(kind: Material["kind"]): string[] {
+  return [PUBLIC_CARD_INSTRUCTIONS, kind === "video" ? PUBLIC_CARD_VIDEO_ONLY : ""];
+}
+
+export function reasonPrompt(input: ReasonMaterial & {
+  similar: SimilarCandidate[]; existingTags: string[]; scenarios: Scenario[];
+  /** Human-edited suggestion fields, passed as hard constraints so the generated playbook fits. */
+  pinnedType?: CapabilityType | null;
+  pinnedUsage?: "integrate" | "reference" | null;
+}): string {
   const pinnedSuggestion = input.pinnedType || input.pinnedUsage
     ? `硬性约束：${input.pinnedType ? `type 已由人工确定为「${input.pinnedType}」，必须原样保留` : "type 按输入判断"}${input.pinnedUsage ? `；usage 已由人工确定为「${input.pinnedUsage}」，必须原样保留` : ""}；playbook 必须与 type/usage 匹配（experience 类型必须使用 { kind: "experience", content, when_to_use } 形状，并把核心内容写进 playbook.content）。`
     : "";
   return [
     `你在为一个个人 agent 能力库做评估与建档。${CAPABILITY_TYPE_DEFINITIONS}`,
     pinnedSuggestion,
-    `原始输入：\n${materialText}`,
-    extractionText,
-    videoClipped ? "视频超过 90 分钟，只分析了前 90 分钟，必须在 signals 里写明这一点。" : "",
-    input.material.kind === "video" ? VIDEO_CONTENT_ONLY : "",
-    input.sources.length
-      ? `联网来源（已截断${input.material.kind === "video" ? "；视频投递：只能用于 source_facts 和那条来源可信度 signal" : ""}）：\n${input.sources.map((s, i) => `[${i + 1}] ${s.title} ${s.url}\n${s.content}`).join("\n\n")}`
-      : "联网来源：无",
+    ...materialSections(input, "owner"),
     input.similar.length
       ? `库里已有的相似能力（候选相似卡，编号 · 标题 · 类型 · 一句话，用于判断是否重叠）：\n${input.similar.map((s) => `${s.code ?? "（无编号）"} · ${s.title} · ${s.type} · ${s.summary}`).join("\n")}`
       : "库里没有相似能力。",
     `已有标签（优先复用，找到贴切的就不要新造）：${input.existingTags.join(", ") || "（空）"}`,
-    `候选应用场景（slug（中文名：关键词…））：${scenariosPromptList(input.scenarios)}`,
-    "请输出 CapabilityCard：title ≤ 30 字的一句话；type；summary 是引子——一句话（≤ 120 字）说明这个能力是什么，不展开细节，细节交给 summary_points；summary 只写关于能力的事实性描述，绝不能复述你是怎么分析/核实的，禁止出现「经联网核实」「未直接证实」「待实测」这类过程叙述占据正文；来源是否可信、有没有核实到，只放进 signals 里恰好一条，不得写进 summary；" +
-      "summary_points 给 3–5 条 `{ label, text }`：label 是不超过 8 字的短标签（如「定位」「适用场景」「限制」「用法」），text 是不超过 60 字的一句说明句，呈现为 `**label。** text` 的效果；每条只讲一件事——它解决什么问题、怎么用、适合谁、边界/局限在哪等，绝不能把一整段话塞进一条 point，也不能让多条 point 重复同一件事；这部分承接 summary 留白的细节，合起来才是完整的能力说明；" +
-      "signals 给 2–3 条价值信号，其中恰好一条专门讲来源可信度/是否已核实，其余讲解决什么场景、与库内谁重叠等；suggested_verdict 与 suggested_reason；confidence 是你对该建议的把握（0–1）；usage 在 integrate（可直接拿来用）与 reference（只作参考借鉴，不直接拿来用）之间选；prompt 原文由系统单独保存，不要在 summary、summary_points、playbook 里复述提示词原文；playbook 按 usage/type 给可执行内容：integrate 给 install 命令、repo，以及 usage_prompt：非 prompt 类型可给一条可直接发给 agent 的调用示例（这是你写的示例，不是投递原文；没有合适的就填 null），prompt 类型必须填 null；reference 给借鉴要点；experience 类型必须把核心内容本身写进 content；" +
-      `tags 给 1–6 个标签，每个必须是英文小写单词或用连字符连接的短语（如 web-scraping、time-series），不能是中文，不能是空格分隔的多词（"Web Scraping" 不合法，要写成 web-scraping），也不能是 ${RESERVED_TAGS.join("、")} 这类类型/用途词；已有贴切的标签要复用，不要为同一含义新造近义词；当能力的接入方式明确时，必须使用这四个固定标签中的一个或多个（${INTERFACE_TAGS.join("、")}），不要自造近义词（例如 mcp-server、python-library、cli-tool、skill 都不允许）；接入方式标签与主题标签共用 1–6 个标签的名额，不额外增加数量；` +
-      "scenarios 从候选应用场景的 slug 中选出 1–3 个这个能力最可能被用在的应用场景，按贴切程度排列，只能用给出的 slug，不要自造；" +
-      "source_url 给最可信的来源链接或 null。",
-    input.material.kind === "image"
-      ? "prompt_locators 给空数组：截图里的提示词原文已由视觉提取单独保存。"
-      : input.material.kind === "video"
-        ? "prompt_locators 给空数组：视频里的提示词原文已由视频提取单独保存。"
-        : "prompt_locators 标出「原始输入」里每一条完整提示词原文的位置，每条一项、按出现顺序，最多列出 20 条：start 是这条提示词开头约 20 个字，end 是结尾约 20 个字，二者都必须从原始输入里逐字照抄（包括标点与空格，不翻译、不改写）；原始输入里没有提示词就给空数组。",
+    scenariosSection(input.scenarios),
+    CARD_SUMMARY_INSTRUCTION + "来源是否可信、有没有核实到，只放进 signals 里恰好一条，不得写进 summary；" +
+      SUMMARY_POINTS_INSTRUCTION + OWNER_TRIAGE_INSTRUCTION + PLAYBOOK_INSTRUCTION + tagsInstruction(true) + SCENARIOS_AND_SOURCE_URL_INSTRUCTION,
+    promptLocatorsSection(input.material.kind),
     input.similar.length
       ? `overlap 判断本卡与上面「候选相似卡」列表中最相关的一张的关系：relation 在 none（无关）、duplicate（与对方重复）、upgrade（本卡是对方的升级版）、superseded（本卡已被对方取代）、complement（与对方互补）之间选；target 必须原样填写候选列表里给出的编号（如 TOL-0009），relation 为 none 时 target 必须为 null；严禁引用候选列表以外的编号；reason 用一句不超过 80 字的中文说明判断依据。`
       : "候选相似卡列表为空，overlap.relation 必须填 none，overlap.target 必须为 null，reason 说明库里暂无相似能力。",
     `score 给这个能力对 Joey 的 AI 价值打 1–5 分整数，${SCORE_RUBRIC}score_reason 用一句不超过 80 字的中文说明打分依据。`,
-    "open_questions 列出 0–3 条你看了当前输入后仍无法确定、需要进一步核实的问题，每条不超过 30 字；每条必须是关于这个能力本身的问题（例如「是否需要登录才能用」「免费额度上限是多少」「导出格式有哪些」），不能是关于这次分析过程本身的问题；这些问题会成为下一轮补充调研的检索目标，没有疑问就留空数组，不要为了填满而硬凑。",
-    "source_facts 是关于来源的客观事实（repo_url、stars、last_update、license、homepage），只能填写「联网来源」中明确写出的内容；某一项在来源里没有明确出现就留空（不要填、不要猜），禁止推测 star 数与更新时间（last_update）这类你不确定的数字或日期；如果联网来源为空或完全没提到这些事实，source_facts 整体留空对象即可。as_of 填写你依据的来源信息的日期（若来源本身没有日期，可留空）。"
+    OPEN_QUESTIONS_INSTRUCTION,
+    SOURCE_FACTS_INSTRUCTION,
+    ...publicCardSections(input.material.kind)
+  ].filter(Boolean).join("\n\n");
+}
+
+/**
+ * The pilot's reason prompt (A1-4, ruling R4): the same input sections and shared field
+ * instructions as `reasonPrompt`, without anything from the owner's library or triage -- no
+ * pinned suggestion, similar cards, existing tags, overlap, score, verdict, confidence or
+ * signals. Its output is validated by `pilotCardSchemaFor`.
+ */
+export function pilotReasonPrompt(input: ReasonMaterial & { scenarios: Scenario[] }): string {
+  return [
+    `你在为一个 AI 能力收藏库建档：用户把看到的截图、文字、链接或视频投进来，你把它整理成一张卡片。${CAPABILITY_TYPE_DEFINITIONS}`,
+    ...materialSections(input, "pilot"),
+    scenariosSection(input.scenarios),
+    CARD_SUMMARY_INSTRUCTION + "来源是否可信、有没有核实到，只写进 public_card.verified，不得写进 summary；" +
+      SUMMARY_POINTS_INSTRUCTION + PLAYBOOK_INSTRUCTION + tagsInstruction(false) + SCENARIOS_AND_SOURCE_URL_INSTRUCTION,
+    promptLocatorsSection(input.material.kind),
+    OPEN_QUESTIONS_INSTRUCTION,
+    SOURCE_FACTS_INSTRUCTION,
+    ...publicCardSections(input.material.kind)
   ].filter(Boolean).join("\n\n");
 }
 

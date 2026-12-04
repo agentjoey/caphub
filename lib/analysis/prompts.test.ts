@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INTERFACE_TAGS, RESERVED_TAGS } from "./card";
-import { CAPABILITY_TYPE_DEFINITIONS, PROMPTS_STORED_SEPARATELY, backfillScorePrompt, deepFactsPrompt, deepPlanPrompt, deepSynthesizePrompt, enrichPrompt, reasonPrompt, searchQuery, VIDEO_CONTENT_ONLY, videoPrompt, visionPrompt, type EnrichSubject } from "./prompts";
+import { CAPABILITY_TYPE_DEFINITIONS, PROMPTS_STORED_SEPARATELY, PUBLIC_CARD_INSTRUCTIONS, SCORE_RUBRIC, backfillScorePrompt, deepFactsPrompt, deepPlanPrompt, deepSynthesizePrompt, enrichPrompt, pilotReasonPrompt, reasonPrompt, searchQuery, VIDEO_CONTENT_ONLY, videoPrompt, visionPrompt, type EnrichSubject } from "./prompts";
 
 const material = { kind: "text" as const, text: "hello" };
 const scenarios = [
@@ -406,5 +406,132 @@ describe("video prompts", () => {
   it("searchQuery falls back to the video title without an extraction", () => {
     expect(searchQuery(null, video as never)).toBe("Jev 实测");
     expect(searchQuery(null, { ...video, meta: null } as never)).toBe(video.url);
+  });
+});
+
+describe("PUBLIC_CARD_INSTRUCTIONS", () => {
+  it("writes for non-technical readers in plain language", () => {
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("不懂技术的普通人");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("大白话");
+  });
+
+  it("asks for every public_card field with its prompt target", () => {
+    for (const field of ["hook", "does", "verified", "good_for", "not_for", "setup", "cautions", "usage"]) {
+      expect(PUBLIC_CARD_INSTRUCTIONS).toContain(field);
+    }
+    expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/hook[^。]*不超过 40 字/);
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("恰好 3 条");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/verified[^。]*不超过 45 字/);
+  });
+
+  it("gives the per-type wording for does", () => {
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("skill / plugin 写成「你说……它做……」");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("tool / model 写成「输入……得到……」");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("prompt 写成「什么时候用 → 得到什么」");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("experience 写成「情境 → 做法」");
+  });
+
+  it("allows only checkable facts in verified, never guesses", () => {
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("查不到就不写，不许猜");
+  });
+
+  it("requires a basis on every usage item: source only when given verbatim, else inferred", () => {
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("每条都必须标 basis");
+    expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/原样给出的内容才标 source/);
+    expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/一律标 inferred/);
+  });
+
+  it("defines ai_related as a top-level boolean about AI", () => {
+    expect(PUBLIC_CARD_INSTRUCTIONS).toMatch(/ai_related（顶层字段[^）]*）：内容与 AI 有关/);
+    expect(PUBLIC_CARD_INSTRUCTIONS).toContain("填 true，否则填 false");
+  });
+});
+
+describe("reasonPrompt public card", () => {
+  it("ends with the public card and ai_related instructions", () => {
+    const prompt = reasonPrompt({ material, extraction: null, sources: [], similar: [], existingTags: [], scenarios });
+    expect(prompt).toContain(PUBLIC_CARD_INSTRUCTIONS);
+    expect(prompt).toContain("ai_related");
+    expect(prompt.endsWith(PUBLIC_CARD_INSTRUCTIONS)).toBe(true);
+  });
+
+  it("on a video, keeps public_card (except verified) to the video content", () => {
+    const video = { kind: "video", platform: "youtube", url: "https://y", videoId: "v", meta: null } as const;
+    const v = reasonPrompt({ material: video, extraction: null, sources: [], similar: [], existingTags: [], scenarios } as never);
+    expect(v).toMatch(/public_card 里除 verified 之外的字段[^。]*只能依据视频内容/);
+    const text = reasonPrompt({ material, extraction: null, sources: [], similar: [], existingTags: [], scenarios });
+    expect(text).not.toMatch(/public_card 里除 verified 之外的字段/);
+  });
+});
+
+describe("pilotReasonPrompt", () => {
+  const sources = [{ title: "官方文档", url: "https://docs.example/a", content: "安装说明 npm i foo" }];
+  const extraction = { what: "一个截图里的工具", visible_text: "foo", commands: ["npm i foo"], prompts: [], source_hints: [], questions: [] };
+  const image = { kind: "image" as const, png: new Uint8Array(), ocrText: "", width: 1, height: 1 };
+
+  it("carries the raw input, extraction, web sources and scenario list", () => {
+    const prompt = pilotReasonPrompt({ material: { kind: "text", text: "原始投递文字" }, extraction: null, sources, scenarios });
+    expect(prompt).toContain("原始输入：\n原始投递文字");
+    expect(prompt).toContain("[1] 官方文档 https://docs.example/a\n安装说明 npm i foo");
+    expect(prompt).toContain("coding（编程：开发、代码）");
+    expect(prompt).toContain("writing（写作：文案）");
+    const withImage = pilotReasonPrompt({ material: image, extraction, sources: [], scenarios });
+    expect(withImage).toContain(`视觉提取结果：\n${JSON.stringify(extraction)}`);
+    expect(withImage).toContain("联网来源：无");
+  });
+
+  it("asks for the pilot card fields, the public card and ai_related", () => {
+    const prompt = pilotReasonPrompt({ material, extraction: null, sources, scenarios });
+    expect(prompt).toContain(CAPABILITY_TYPE_DEFINITIONS);
+    for (const field of ["title", "summary_points", "usage", "playbook", "tags", "source_url", "scenarios", "source_facts", "open_questions", "prompt_locators"]) {
+      expect(prompt).toContain(field);
+    }
+    expect(prompt).toContain("prompt_locators 标出");
+    expect(prompt).toContain(PUBLIC_CARD_INSTRUCTIONS);
+    expect(prompt).toContain("ai_related");
+    expect(prompt).toMatch(/tags 给 1–6 个标签，每个必须是英文小写/);
+    const imagePrompt = pilotReasonPrompt({ material: image, extraction, sources, scenarios });
+    expect(imagePrompt).toContain("prompt_locators 给空数组");
+  });
+
+  it("leaks nothing from the owner's library or triage", () => {
+    const video = { kind: "video", platform: "youtube", url: "https://y", videoId: "v", meta: { title: "T", channel: "C", publishedAt: "2026", durationSec: 7200, description: "d" } } as const;
+    const prompts = [
+      pilotReasonPrompt({ material, extraction: null, sources, scenarios }),
+      pilotReasonPrompt({ material: image, extraction, sources, scenarios }),
+      pilotReasonPrompt({ material: { kind: "url", url: "https://u", text: null }, extraction: null, sources: [], scenarios }),
+      pilotReasonPrompt({ material: video, extraction, sources, scenarios } as never),
+      pilotReasonPrompt({ material: { ...video, meta: null }, extraction: null, sources: [], scenarios } as never)
+    ];
+    for (const prompt of prompts) {
+      expect(prompt).not.toContain("Joey");
+      expect(prompt).not.toContain("库内");
+      expect(prompt).not.toContain("重叠");
+      expect(prompt).not.toContain(SCORE_RUBRIC);
+      expect(prompt).not.toContain("评分标准");
+      expect(prompt).not.toContain("suggested_verdict");
+      expect(prompt).not.toContain("score");
+      expect(prompt).not.toContain("signal");
+      expect(prompt).not.toContain("overlap");
+      expect(prompt).not.toContain("confidence");
+      expect(prompt).not.toContain("已有标签");
+      expect(prompt).not.toContain("硬性约束");
+    }
+  });
+
+  it("keeps a video card to the video, with web sources only for facts", () => {
+    const meta = { title: "Jev 实测", channel: "C", publishedAt: "2026", durationSec: 600, description: "d" };
+    const video = { kind: "video", platform: "youtube", url: "https://y", videoId: "v", meta } as const;
+    const ok = pilotReasonPrompt({ material: video, extraction, sources, scenarios } as never);
+    expect(ok).toContain("YouTube 视频：https://y");
+    expect(ok).toContain("Jev 实测");
+    expect(ok).toContain("视频内容提取结果");
+    expect(ok).toContain("这是一条视频投递：卡片记录的是这个视频本身讲了什么");
+    expect(ok).toContain("联网来源（已截断；视频投递：只能用于 source_facts 和 public_card.verified）");
+    expect(ok).toMatch(/public_card 里除 verified 之外的字段[^。]*只能依据视频内容/);
+    const failed = pilotReasonPrompt({ material: { ...video, meta: null }, extraction: null, sources: [], scenarios } as never);
+    expect(failed).toContain("视频内容未能读取");
+    const long = pilotReasonPrompt({ material: { ...video, meta: { ...meta, durationSec: 7200 } }, extraction: null, sources: [], scenarios } as never);
+    expect(long).toContain("只分析了前 90 分钟");
   });
 });
