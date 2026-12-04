@@ -6,7 +6,7 @@ import { findMemberById, findMemberByTelegramId, listMembers, OWNER_MEMBER_ID, s
 import { listPending, libraryStats, type CapabilityRow } from "../library/queries";
 import { escapeHtml, type BotCommand, type TelegramApi } from "./api";
 import { publicBaseUrl } from "./capture";
-import { formatResult, type DecidedCardInput } from "./format";
+import { formatResult, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput } from "./format";
 import { handleSearch, type SearchDeps, type SearchOutcome } from "./search";
 
 /** At most this many pending cards are pushed as individual messages; the rest get a web link. */
@@ -21,7 +21,10 @@ const HELP_TEXT = [
   "· /add 文字 = 投递（也可以回复一条消息发送 /add 投递）",
   "· 直接打字 = 搜索",
   "· 待处理卡片下方的按钮可以直接保留 / 丢弃 / 重跑分析",
-  "· 已保留卡片下方的 🔬 深度分析 会深挖这张卡，完成后推送摘要，全文在 web 看"
+  "· 已保留卡片下方的 🔬 深度分析 会深挖这张卡，完成后推送摘要，全文在 web 看",
+  "· /members = 查看试点成员（含成员 id 和 Telegram id）",
+  "· /block 成员 id 或 Telegram id = 停用试点成员",
+  "· /unblock 成员 id 或 Telegram id = 恢复试点成员"
 ].join("\n");
 
 const ADD_USAGE_TEXT = "用法：/add <文字>，或回复一条消息发送 /add 投递";
@@ -202,6 +205,26 @@ async function handleStats(deps: CommandDeps, params: CommandParams): Promise<Co
   }
 }
 
+const MEMBER_BLOCK_SEPARATOR = "\n\n";
+
+/**
+ * Greedily joins `blocks` with `separator` into texts of at most `max` UTF-16 units (an upper
+ * bound for Telegram's count). A block is never split; one longer than `max` goes out alone.
+ */
+function packBlocks(blocks: string[], separator: string, max: number): string[] {
+  const out: string[] = [];
+  let current = "";
+  for (const block of blocks) {
+    if (current !== "" && current.length + separator.length + block.length > max) {
+      out.push(current);
+      current = "";
+    }
+    current = current === "" ? block : `${current}${separator}${block}`;
+  }
+  if (current !== "") out.push(current);
+  return out;
+}
+
 async function handleMembers(deps: CommandDeps, params: CommandParams): Promise<CommandOutcome> {
   try {
     const members = await listMembers(deps.pool);
@@ -209,9 +232,12 @@ async function handleMembers(deps: CommandDeps, params: CommandParams): Promise<
       `${escapeHtml(m.displayName ?? "未命名")} · ${m.role === "owner" ? "owner" : "试点"} · ${m.status === "blocked" ? "已停用" : "正常"}`
       + ` · 近 7 天 ${m.capturesLast7d} 条\n成员 id：${escapeHtml(m.id)} · Telegram id：${escapeHtml(m.telegramUserId ?? "-")}`
     );
-    const hasPilot = members.some((m) => m.role === "pilot");
-    const text = (hasPilot ? [`试点成员（${members.filter((m) => m.role === "pilot").length}）`, ...lines] : [NO_PILOT_MEMBERS_TEXT, ...lines]).join("\n\n");
-    await reply(deps, params.chatId, text, params.messageId);
+    const pilots = members.filter((m) => m.role === "pilot").length;
+    const blocks = [pilots > 0 ? `试点成员（${pilots}）` : NO_PILOT_MEMBERS_TEXT, ...lines];
+    // A long list would exceed Telegram's message limit (and fail silently in reply()), so send
+    // it in several messages, each breaking only between members.
+    const messages = packBlocks(blocks, MEMBER_BLOCK_SEPARATOR, TELEGRAM_MESSAGE_MAX_LEN);
+    for (const [i, text] of messages.entries()) await reply(deps, params.chatId, text, i === 0 ? params.messageId : undefined);
     return { kind: "members", total: members.length };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

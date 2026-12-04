@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createTelegramApi } from "./api";
 import { handleCommand, OWNER_COMMANDS, PILOT_COMMANDS, PENDING_SHOW_LIMIT, syncCommands, type CommandDeps } from "./commands";
+import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 
 const SCENARIO_ROWS = [{ slug: "coding", label_zh: "写代码", label_en: "Coding", keywords: ["code"] }];
 
@@ -103,6 +104,17 @@ describe("handleCommand", () => {
     expect(sent[0]!.text).toContain("/add");
     expect(sent[0]!.text).toContain("直接打字");
     expect(sent[0]!.text).toContain("按钮");
+  });
+
+  it("/help covers the member commands, one line each, without raw angle brackets (HTML parse mode)", async () => {
+    const { pool } = fakePool();
+    const { api, sent } = fakeApi();
+    await handleCommand({ pool, api, config }, { ...base, name: "help", arg: "" });
+    const lines = sent[0]!.text.split("\n");
+    for (const cmd of ["/members", "/block", "/unblock"]) {
+      expect(lines.filter((l) => l.startsWith(`· ${cmd} `))).toHaveLength(1);
+    }
+    expect(sent[0]!.text).not.toMatch(/[<>]/);
   });
 
   it("/find with no argument replies with usage instead of searching", async () => {
@@ -314,6 +326,26 @@ describe("member commands", () => {
     expect(text).toContain("近 7 天 7 条");
     expect(text).toContain("A&lt;b&gt;");
     expect(text).toContain("mem_owner");
+  });
+
+  it("/members splits a long list into several messages under the limit, breaking only between members", async () => {
+    const pilots = Array.from({ length: 60 }, (_, i) => ({
+      id: `mem_${String(i).padStart(3, "0")}`, telegram_user_id: String(900000 + i),
+      display_name: `成员${i} ${"长名字".repeat(15)}`, role: "pilot" as const, status: "active", captures_last_7d: "3"
+    }));
+    const { pool } = fakePool({ members: [owner, ...pilots] });
+    const { api, sent } = fakeApi();
+    expect(await handleCommand({ pool, api, config }, { ...base, name: "members", arg: "" })).toEqual({ kind: "members", total: 61 });
+    expect(sent.length).toBeGreaterThan(1);
+    for (const m of sent) expect(m.text.length).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    expect(sent[0]!.text.startsWith("试点成员（60）")).toBe(true);
+    expect(sent[0]!.replyToMessageId).toBe(5);
+    const all = sent.map((m) => m.text).join("\n\n");
+    for (const p of [owner, ...pilots]) {
+      // each member's two lines stay together in one message
+      expect(sent.filter((m) => m.text.includes(`成员 id：${p.id} ·`))).toHaveLength(1);
+      expect(all).toContain(`Telegram id：${p.telegram_user_id}`);
+    }
   });
 
   it("/members says so when there are no pilot members", async () => {
