@@ -2,7 +2,7 @@ import { summaryPointLabel, type CapabilityType, type StoredPublicCard } from ".
 import { TYPE_LABEL, typeLabel } from "../library/labels";
 import type { MemberItem } from "../members/items";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
-import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
+import { PROMPT_UNRESOLVED_LINE, TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 import { encodePilotCallback } from "./pilot-router";
 import { formatPublicCardHtml } from "./public-card-format";
 import { truncate } from "./router";
@@ -50,6 +50,8 @@ export interface PilotCardInput {
   sourceUrl: string | null;
   /** The public card (A1-4); when present it replaces the summary and points. */
   publicCard?: StoredPublicCard | null;
+  /** How many prompt originals could not be located (R13); a positive count adds a warning line. */
+  promptUnresolved?: number;
 }
 
 const CARD_POINTS_MAX = 3;
@@ -105,6 +107,7 @@ interface CardFields {
   points: Array<{ label: string; text: string }>;
   href: string | null;
   publicHtml: string | null;
+  unresolved: boolean;
 }
 
 function buildCard(type: string, f: CardFields): string {
@@ -116,6 +119,7 @@ function buildCard(type: string, f: CardFields): string {
       .map((p) => (p.label === "" ? escapeHtml(p.text) : `<b>${escapeHtml(p.label)}</b> ${escapeHtml(p.text)}`))
       .join("\n"));
   }
+  if (f.unresolved) paragraphs.push(PROMPT_UNRESOLVED_LINE);
   if (f.href) paragraphs.push(`<a href="${f.href}">来源</a>`);
   return paragraphs.join("\n\n");
 }
@@ -132,7 +136,8 @@ export function formatPilotCard(card: PilotCardInput): { text: string; replyMark
     summary: publicHtml ? "" : (card.summary ?? "").trim(),
     points: publicHtml ? [] : readPoints(card.summaryPoints),
     href: safeHref(card.sourceUrl),
-    publicHtml
+    publicHtml,
+    unresolved: (card.promptUnresolved ?? 0) > 0
   };
   const ok = (next: Partial<CardFields>) => fits(buildCard(card.type, { ...f, ...next }));
 

@@ -293,7 +293,7 @@ describe("submission", () => {
       vi.mocked(hasActiveRun).mockResolvedValue(false);
       vi.mocked(restoreDuplicateItem).mockResolvedValue({ ...ITEM, id: "itm_1" });
       vi.mocked(getMemberItemCard).mockResolvedValue({
-        itemId: "itm_1", title: "Tool", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null, publicCard: null
+        itemId: "itm_1", title: "Tool", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null, publicCard: null, promptUnresolved: 0
       });
       const { deps, calls } = makeDeps();
       expect(await handlePilotUpdate(deps, textMsg("again"))).toEqual({ kind: "restored", itemId: "itm_1" });

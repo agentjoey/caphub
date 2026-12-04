@@ -16,7 +16,7 @@ function fake(output: unknown = { public_card: card, ai_related: true }) {
   const invoked: string[] = [];
   return {
     queries, invoked,
-    pool: { query: (async (text: string, values: unknown[] = []) => { queries.push({ text, values }); return { rows: text.startsWith("SELECT") ? rows : [] }; }) as never },
+    pool: { query: (async (text: string, values: unknown[] = []) => { queries.push({ text, values }); return text.startsWith("SELECT") ? { rows } : { rows: [], rowCount: 1 }; }) as never },
     call: { invoke: async (i: { prompt: string }) => { invoked.push(i.prompt); return { value: output }; } }
   };
 }
@@ -53,7 +53,7 @@ describe("runPublicCardBackfill", () => {
     expect(f.queries.filter((q) => q.text.startsWith("UPDATE"))).toHaveLength(0);
     expect(f.queries[0]!.text).not.toContain("LIMIT");
     expect(f.invoked).toHaveLength(1);
-    expect(r).toEqual({ candidates: 2, done: 1, failed: 0, calls: 1 });
+    expect(r).toEqual({ candidates: 2, done: 1, skipped: 0, failed: 0, calls: 1 });
   });
   it("apply writes guarded, scrubbed cards for every candidate", async () => {
     const f = fake({ public_card: { ...card, hook: "好用 TOL-0009" }, ai_related: false });
@@ -65,12 +65,18 @@ describe("runPublicCardBackfill", () => {
     const written = JSON.parse(updates[0]!.values[1] as string);
     expect(written.ai_related).toBe(false);
     expect(written.hook).not.toContain("TOL-0009");
-    expect(r).toEqual({ candidates: 2, done: 2, failed: 0, calls: 2 });
+    expect(r).toEqual({ candidates: 2, done: 2, skipped: 0, failed: 0, calls: 2 });
+  });
+  it("counts a guarded UPDATE that matched nothing as skipped, not done", async () => {
+    const f = fake();
+    const pool = { query: (async (text: string) => (text.startsWith("SELECT") ? { rows } : { rows: [], rowCount: 0 })) as never };
+    const r = await runPublicCardBackfill(pool, f.call, { apply: true }, () => {});
+    expect(r).toEqual({ candidates: 2, done: 0, skipped: 2, failed: 0, calls: 2 });
   });
   it("counts a bad model output as failed and continues", async () => {
     const f = fake({ nope: 1 });
     const r = await runPublicCardBackfill(f.pool, f.call, { apply: true }, () => {});
-    expect(r).toEqual({ candidates: 2, done: 0, failed: 2, calls: 2 });
+    expect(r).toEqual({ candidates: 2, done: 0, skipped: 0, failed: 2, calls: 2 });
     expect(f.queries.filter((q) => q.text.startsWith("UPDATE"))).toHaveLength(0);
   });
 });
@@ -79,6 +85,8 @@ describe("parseArgs", () => {
   it("defaults to preview and parses --limit", () => {
     expect(parseArgs([])).toEqual({ apply: false, limit: undefined });
     expect(parseArgs(["--apply", "--limit=7"])).toEqual({ apply: true, limit: 7 });
-    expect(() => parseArgs(["--limit=0"])).toThrow();
+    for (const bad of [["--limit=0"], ["--apply", "--limit", "5"], ["--limit=7abc"], ["--limit=-1"], ["--limit="], ["--aply"], ["5"]]) {
+      expect(() => parseArgs(bad)).toThrow(/usage/);
+    }
   });
 });

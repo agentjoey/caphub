@@ -233,7 +233,7 @@ describe("runPilotPipeline", () => {
     expect(entity.values[1]).toBe("Foo 工具");
     expect(entity.values[4]).toBe("与 类似的 s");
     expect(String(entity.values[5])).not.toContain("TOL-");
-    expect(JSON.parse(String(entity.values[3]))).toEqual({ public_card: { ...publicCard, ai_related: true } });
+    expect(JSON.parse(String(entity.values[3]))).toEqual({ public_card: { ...publicCard, ai_related: true }, prompt_unresolved: 0 });
     expect(entity.values[8]).toBe("https://github.com/acme/widget");
     expect(entity.values[10]).toBe("[0.3,0.4]");
     expect(embedDocumentText()).toContain("Foo 工具");
@@ -528,6 +528,39 @@ describe("runPilotPipeline", () => {
       expect(JSON.parse(String(fill.values[1]))).toEqual({ ...publicCard, ai_related: true });
       const order = sql.map((q) => q.text);
       expect(order.indexOf(fill.text)).toBeLessThan(order.findIndex((t) => t.includes("INSERT INTO caphub_v2.member_items")));
+    });
+
+    it("adds this capture's anchors to the hit entity inside the same transaction (R9)", async () => {
+      const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
+      await run(d);
+      await settle();
+      const anchorInserts = find(sql, "INSERT INTO caphub_v2.entity_anchors");
+      expect(anchorInserts.length).toBeGreaterThan(0);
+      for (const a of anchorInserts) {
+        expect(a.client).toBe(true);
+        expect(a.values[1]).toBe("ent_old");
+      }
+      expect(anchorInserts.map((q) => q.values[0])).toContain("github:acme/widget");
+      const order = sql.map((q) => q.text);
+      expect(order.indexOf(anchorInserts[0].text)).toBeLessThan(order.findIndex((t) => t.includes("INSERT INTO caphub_v2.member_items")));
+    });
+
+    it("records the unlocated prompt count on the hit entity only when it has none yet (R13)", async () => {
+      const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
+      await run(d);
+      await settle();
+      const fill = find(sql, "jsonb_set(card, '{prompt_unresolved}'")[0];
+      expect(fill.client).toBe(true);
+      expect(fill.text).toContain("NOT (card ? 'prompt_unresolved')");
+      expect(fill.values).toEqual(["ent_old", "0"]);
+    });
+
+    it("a pre-analysis hit adds no anchors and fills nothing", async () => {
+      const { d, sql } = deps("text", { text: "a note about some tool", queryThreshold: 0.8, vector: { id: "ent_v", score: 0.91 } });
+      await run(d);
+      await settle();
+      expect(find(sql, "INSERT INTO caphub_v2.entity_anchors")).toEqual([]);
+      expect(find(sql, "jsonb_set(card, '{prompt_unresolved}'")).toEqual([]);
     });
 
     it("a pre-analysis hit generates no card, so it fills nothing", async () => {

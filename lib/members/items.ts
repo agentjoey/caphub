@@ -126,10 +126,12 @@ export interface MemberItemCard {
   itemId: string; title: string; type: string; summary: string | null;
   summaryPoints: Array<{ label: string; text: string }> | null; sourceUrl: string | null;
   publicCard: StoredPublicCard | null;
+  /** Prompt originals that could not be located (R13); 0 when absent. */
+  promptUnresolved: number;
 }
 
 export async function getMemberItemCard(pool: Queryable, memberId: string, itemId: string): Promise<MemberItemCard | null> {
-  const { rows } = await pool.query<Omit<MemberItemCard, "publicCard"> & { card: { public_card?: unknown } | null }>(
+  const { rows } = await pool.query<Omit<MemberItemCard, "publicCard" | "promptUnresolved"> & { card: { public_card?: unknown; prompt_unresolved?: unknown } | null }>(
     `SELECT mi.id AS "itemId", e.title, e.type, e.summary, e.summary_points AS "summaryPoints", e.source_url AS "sourceUrl", e.card
        FROM caphub_v2.member_items mi
        JOIN caphub_v2.entities e ON e.id = mi.entity_id
@@ -137,7 +139,12 @@ export async function getMemberItemCard(pool: Queryable, memberId: string, itemI
     [memberId, itemId]
   );
   const { card, ...rest } = rows[0] ?? {};
-  return rows[0] ? { ...(rest as Omit<MemberItemCard, "publicCard">), publicCard: parseStoredPublicCard(card?.public_card) } : null;
+  const unresolved = card?.prompt_unresolved;
+  return rows[0] ? {
+    ...(rest as Omit<MemberItemCard, "publicCard" | "promptUnresolved">),
+    publicCard: parseStoredPublicCard(card?.public_card),
+    promptUnresolved: typeof unresolved === "number" && Number.isInteger(unresolved) && unresolved > 0 ? unresolved : 0
+  } : null;
 }
 
 export async function deleteMemberItem(pool: Pool, memberId: string, itemId: string): Promise<boolean> {

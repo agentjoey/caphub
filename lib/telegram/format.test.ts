@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { telegramTextLength } from "./text-length";
 import { errorLabel } from "../library/labels";
 import { decodeDecision } from "./router";
-import { formatDeepSummary, formatResult, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput, type FailedCardInput } from "./format";
+import { formatDeepSummary, formatResult, PROMPT_UNRESOLVED_LINE, TELEGRAM_MESSAGE_MAX_LEN, type DecidedCardInput, type FailedCardInput } from "./format";
 import type { DeepAnalysis } from "../analysis/card";
 import { PUBLIC_CARD } from "./public-card.fixture";
 import { formatPublicCardHtml } from "./public-card-format";
@@ -28,6 +28,19 @@ const failedBase: FailedCardInput = {
   updatedAt: "2026-09-20T00:00:00.000Z",
   errorCode: null
 };
+
+describe("formatResult — unlocated prompts (R13)", () => {
+  it("keep / discard / pending show the notice only when promptUnresolved > 0, otherwise stay unchanged", () => {
+    for (const status of ["keep", "discard", "pending"] as const) {
+      const plain = formatResult({ ...base, status }).text;
+      expect(plain).not.toContain(PROMPT_UNRESOLVED_LINE);
+      expect(formatResult({ ...base, status, promptUnresolved: 0 }).text).toBe(plain);
+      const flagged = formatResult({ ...base, status, promptUnresolved: 3 }).text;
+      expect(flagged).toContain("⚠️ 有提示词原文没能定位，内容可能不全。");
+      expect(telegramTextLength(flagged)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+    }
+  });
+});
 
 describe("formatResult — keep", () => {
   it("renders the serial, title, meta, scenarios, tags and a web link, plus the 深度分析 button row", () => {
@@ -396,7 +409,8 @@ describe("formatResult — public card (A1-4)", () => {
   }
 
   it("keeps a maxed-out pending card within the message limit", () => {
-    const big = "&".repeat(60);
+    // Real long text: "&" counts as one character now, and emoji count two UTF-16 units each.
+    const big = "长😀".repeat(30);
     const out = formatResult({
       ...base,
       status: "pending",
@@ -405,10 +419,13 @@ describe("formatResult — public card (A1-4)", () => {
       publicCard: {
         ...PUBLIC_CARD,
         does: Array.from({ length: 4 }, () => ({ trigger: big, result: big })),
-        verified: Array.from({ length: 4 }, () => "&".repeat(90)),
-        usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "&".repeat(500), basis: "source" as const }))
+        verified: Array.from({ length: 4 }, () => "长😀".repeat(120)),
+        usage: Array.from({ length: 6 }, () => ({ kind: "step" as const, text: "用😀".repeat(150), basis: "source" as const }))
       }
     });
+    // The content (does 960 + verified 960 + usage 1800 + summary/reason 600 UTF-16 units, plus the
+    // rest of the card) is over 4096 before shrinking; the usage section being shed proves it shrank.
+    expect(out.text).not.toContain("用😀");
     expect(telegramTextLength(out.text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
   });
 

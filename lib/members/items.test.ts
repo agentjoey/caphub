@@ -62,7 +62,7 @@ describe("member items isolation", () => {
     const row = { itemId: "itm_1", title: "T", type: "skill", summary: "s", summaryPoints: null, sourceUrl: null };
     const calls: Array<{ text: string; values: unknown[] }> = [];
     const pool = { query: async (text: string, values: unknown[]) => { calls.push({ text, values }); return { rows: [row] }; } } as never;
-    expect(await getMemberItemCard(pool, "mem_x", "itm_1")).toEqual({ ...row, publicCard: null });
+    expect(await getMemberItemCard(pool, "mem_x", "itm_1")).toEqual({ ...row, publicCard: null, promptUnresolved: 0 });
     expect(calls[0].text).toMatch(/mi\.id = \$2/);
     expect(calls[0].text).toMatch(/e\.summary_points/);
     expect(calls[0].values).toEqual(["mem_x", "itm_1"]);

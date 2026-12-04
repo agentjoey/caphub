@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MemberItem } from "../members/items";
-import { TELEGRAM_MESSAGE_MAX_LEN } from "./format";
+import { PROMPT_UNRESOLVED_LINE, TELEGRAM_MESSAGE_MAX_LEN } from "./format";
 import { PUBLIC_CARD } from "./public-card.fixture";
 import { telegramTextLength } from "./text-length";
 import { formatPilotCard, formatPilotList, PILOT_TEXT, type PilotCardInput } from "./pilot-format";
@@ -33,6 +33,15 @@ describe("formatPilotCard", () => {
       expect(formatPilotCard({ ...CARD, type }).text).toContain(`类型：${type.replace("<", "&lt;").replace(">", "&gt;")}`);
       const item = { id: "itm_1", entityId: "ent_1", captureId: "cap_1", createdAt: new Date(), title: "T", type, card: {} } as MemberItem;
       expect(() => formatPilotList([item], "h")).not.toThrow();
+    }
+  });
+
+  it("adds the unlocated-prompt notice only when promptUnresolved > 0, in both layouts (R13)", () => {
+    const withPublic = { ...CARD, publicCard: PUBLIC_CARD };
+    for (const input of [CARD, withPublic]) {
+      expect(formatPilotCard(input).text).not.toContain(PROMPT_UNRESOLVED_LINE);
+      expect(formatPilotCard({ ...input, promptUnresolved: 0 }).text).toBe(formatPilotCard(input).text);
+      expect(formatPilotCard({ ...input, promptUnresolved: 2 }).text).toContain("⚠️ 有提示词原文没能定位，内容可能不全。");
     }
   });
 

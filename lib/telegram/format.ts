@@ -22,6 +22,9 @@ export const PENDING_SUMMARY_MAX_LEN = 300;
  */
 export const TELEGRAM_MESSAGE_MAX_LEN = 4096;
 
+/** One line shown on a card whose prompt originals could not all be located (R13); shared by the owner and pilot cards. No `<`, `>` or `&`. */
+export const PROMPT_UNRESOLVED_LINE = "⚠️ 有提示词原文没能定位，内容可能不全。";
+
 export type ResultStatus = "keep" | "discard" | "pending" | "failed";
 
 /**
@@ -60,6 +63,8 @@ export interface DecidedCardInput {
   deepAnalyzed?: boolean;
   /** The plain-language public card (A1-4); null/absent for an old card — its output is then unchanged. */
   publicCard?: StoredPublicCard | null;
+  /** How many prompt originals could not be located (R13); a positive count adds {@link PROMPT_UNRESOLVED_LINE}. */
+  promptUnresolved?: number;
 }
 
 /**
@@ -272,6 +277,7 @@ function formatKeep(card: DecidedCardInput): FormattedMessage {
     const score = scoreLine(card.score, card.scoreReason);
     if (score) lines.push(score);
     if (card.deepAnalyzed) lines.push(DEEP_DONE_LINE);
+    if ((card.promptUnresolved ?? 0) > 0) lines.push(PROMPT_UNRESOLVED_LINE);
     lines.push(libraryLinkHtml(card.id, "详情"));
     return lines.join("\n");
   };
@@ -289,6 +295,7 @@ function formatDiscard(card: DecidedCardInput): FormattedMessage {
     const lines = ["🗑 已丢弃", `<b>${escapeHtml(f.title)}</b>`, ...pc, escapeHtml(f.body ?? "")];
     const score = scoreLine(card.score, card.scoreReason);
     if (score) lines.push(score);
+    if ((card.promptUnresolved ?? 0) > 0) lines.push(PROMPT_UNRESOLVED_LINE);
     lines.push(libraryLinkHtml(card.id, "详情"));
     return lines.join("\n");
   };
@@ -322,6 +329,7 @@ function formatPending(card: DecidedCardInput): FormattedMessage {
     paragraphs.push(`${metaLine(card)} · ${scenariosLine(f.scenarioLabels)} · ${tagsLine(f.tags)}`);
     const score = scoreLine(card.score, card.scoreReason);
     if (score) paragraphs.push(score);
+    if ((card.promptUnresolved ?? 0) > 0) paragraphs.push(PROMPT_UNRESOLVED_LINE);
     return paragraphs.join("\n\n");
   };
   const text = shrinkAroundPublicCard(card, build, { title: card.title, tags: card.tags, scenarioLabels: card.scenarioLabels, body: summary, points: card.summaryPoints });

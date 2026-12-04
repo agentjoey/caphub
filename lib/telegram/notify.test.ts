@@ -585,6 +585,21 @@ describe("runNotifyTick — pilot push", () => {
   });
 });
 
+describe("runNotifyTick — unlocated prompts (R13)", () => {
+  it("selects prompt_unresolved and shows the notice only when it is positive", async () => {
+    const flagged = fakePool([candidateRow({ id: "cab_u", promptUnresolved: 2 })]);
+    const flaggedApi = fakeApi();
+    await runNotifyTick({ pool: flagged.pool, api: flaggedApi, ownerChatId: 1000 }, new AbortController().signal);
+    expect(flagged.calls.some((c) => c.text.includes("cb.prompt_unresolved"))).toBe(true);
+    expect((flaggedApi.edited as Array<{ text: string }>)[0].text).toContain("⚠️ 有提示词原文没能定位，内容可能不全。");
+
+    const clean = fakePool([candidateRow({ id: "cab_c", promptUnresolved: 0 })]);
+    const cleanApi = fakeApi();
+    await runNotifyTick({ pool: clean.pool, api: cleanApi, ownerChatId: 1000 }, new AbortController().signal);
+    expect((cleanApi.edited as Array<{ text: string }>)[0].text).not.toContain("⚠️");
+  });
+});
+
 describe("runNotifyTick — per-part result and skip", () => {
   const PILOT_RUN = { runId: "run_p", captureId: "cap_p", memberId: "mem_a", state: "failed", errorCode: null, telegramChatId: "2000", telegramMessageId: "55" };
 

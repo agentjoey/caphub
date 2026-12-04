@@ -36,6 +36,8 @@ export interface Candidate {
   deepAnalyzed?: boolean;
   /** Raw `capabilities.public_card` jsonb; parsed (bad data -> none) in {@link buildFormatInput}. */
   publicCard?: unknown;
+  /** `capabilities.prompt_unresolved`: prompt originals that could not be located (R13). */
+  promptUnresolved?: number;
 }
 
 export interface NotifyTickDeps {
@@ -74,6 +76,7 @@ export function buildFormatInput(candidate: Candidate, scenarioLabel: Map<string
     scoreReason: candidate.scoreReason,
     deepAnalyzed: candidate.deepAnalyzed ?? false,
     publicCard: parseStoredPublicCard(candidate.publicCard),
+    promptUnresolved: candidate.promptUnresolved ?? 0,
     updatedAt: candidate.updatedAt.toISOString()
   };
   return input;
@@ -89,7 +92,7 @@ const CANDIDATE_COLUMNS = `cb.id, cb.capture_id AS "captureId", cb.title, cb.typ
             cb.suggested_verdict AS "suggestedVerdict", cb.suggested_reason AS "suggestedReason",
             cb.summary, cb.summary_points AS "summaryPoints", cb.tags, cb.scenarios, cb.serial, cb.score, cb.score_reason AS "scoreReason",
             cb.verdict, cb.updated_at AS "updatedAt",
-            (cb.deep_analysis IS NOT NULL) AS "deepAnalyzed", cb.public_card AS "publicCard",
+            (cb.deep_analysis IS NOT NULL) AS "deepAnalyzed", cb.public_card AS "publicCard", cb.prompt_unresolved AS "promptUnresolved",
             c.telegram_chat_id AS "telegramChatId", c.telegram_message_id AS "telegramMessageId",
             lr.state AS "runState", lr.error_code AS "errorCode"`;
 

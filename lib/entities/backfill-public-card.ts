@@ -85,7 +85,7 @@ export function writePublicCard(pool: Pick<Pool, "query">, id: string, card: z.i
   );
 }
 
-export interface BackfillResult { candidates: number; done: number; failed: number; calls: number }
+export interface BackfillResult { candidates: number; done: number; skipped: number; failed: number; calls: number }
 
 /**
  * Preview (default): counts candidates, calls the model for the first one only and logs its output;
@@ -103,6 +103,7 @@ export async function runPublicCardBackfill(
   log({ mode, candidates: rows.length, limit: opts.limit ?? null });
   const targets = opts.apply ? rows : rows.slice(0, 1);
   let done = 0;
+  let skipped = 0;
   let failed = 0;
   let calls = 0;
   for (const row of targets) {
@@ -113,7 +114,15 @@ export async function runPublicCardBackfill(
         AbortSignal.timeout(TIMEOUTS.reason)
       );
       const parsed = backfillPublicCardSchema.parse(raw.value);
-      if (opts.apply) await writePublicCard(pool, row.id, parsed);
+      if (opts.apply) {
+        const res = await writePublicCard(pool, row.id, parsed);
+        // The guard matched nothing: someone else filled this card since the SELECT.
+        if (res.rowCount === 0) {
+          skipped += 1;
+          log({ entityId: row.id, skipped: true });
+          continue;
+        }
+      }
       log({ entityId: row.id, title: row.title, applied: opts.apply, ...(opts.apply ? {} : { output: parsed }) });
       done += 1;
     } catch (error) {
@@ -121,6 +130,6 @@ export async function runPublicCardBackfill(
       log({ entityId: row.id, error: error instanceof Error ? error.message : String(error) });
     }
   }
-  log({ mode, candidates: rows.length, done, failed, modelCalls: calls });
-  return { candidates: rows.length, done, failed, calls };
+  log({ mode, candidates: rows.length, done, skipped, failed, modelCalls: calls });
+  return { candidates: rows.length, done, skipped, failed, calls };
 }
