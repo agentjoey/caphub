@@ -114,11 +114,30 @@ export async function linkOwnerCards(
   return linked;
 }
 
-/** Card prompts first, then entity prompts the card lacks (by text); capped at MAX_PROMPTS. */
+/**
+ * Card prompts first, then entity prompts the card lacks (by text); capped at MAX_PROMPTS.
+ * Stored prompts are `{ text }` objects (owner path) or plain strings (pilot path): either is read,
+ * `{ text }` objects are written, keeping any other fields on the kept object.
+ */
 function mergePrompts(cardPrompts: unknown, entityPrompts: unknown): unknown {
-  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   if (!Array.isArray(cardPrompts) && !Array.isArray(entityPrompts)) return cardPrompts;
-  return [...new Set([...strings(cardPrompts), ...strings(entityPrompts)])].slice(0, MAX_PROMPTS);
+  const normalize = (v: unknown): Array<{ text: string } & Record<string, unknown>> => {
+    if (!Array.isArray(v)) return [];
+    const out: Array<{ text: string } & Record<string, unknown>> = [];
+    for (const x of v) {
+      if (typeof x === "string") out.push({ text: x });
+      else if (x && typeof x === "object" && typeof (x as { text?: unknown }).text === "string") out.push(x as { text: string });
+    }
+    return out;
+  };
+  const seen = new Set<string>();
+  const merged: Array<{ text: string } & Record<string, unknown>> = [];
+  for (const p of [...normalize(cardPrompts), ...normalize(entityPrompts)]) {
+    if (seen.has(p.text)) continue;
+    seen.add(p.text);
+    merged.push(p);
+  }
+  return merged.slice(0, MAX_PROMPTS);
 }
 
 /**

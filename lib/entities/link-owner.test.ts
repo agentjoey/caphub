@@ -5,7 +5,7 @@ import { linkBackoffMs, linkOwnerCards, syncEntityFromOwnerCard, type LinkFailur
 const vec = `[${Array(768).fill(0.1).join(",")}]`;
 const card = (over: Record<string, unknown> = {}) => ({
   id: "cab_1", title: "工具 A（SKL-0157）", type: "skill", summary: "与 SKL-0012 重叠",
-  summary_points: [{ label: "x", text: "参见 TOL-0001 了解" }], playbook: null, prompts: ["用 SKL-0003 做"],
+  summary_points: [{ label: "x", text: "参见 TOL-0001 了解" }], playbook: null, prompts: [{ text: "用 SKL-0003 做" }],
   source_url: "https://github.com/o/r", source_facts: { repo_url: "https://github.com/o/r" },
   capture_id: "cap_1", public_card: null, embedding_text: vec, ...over
 });
@@ -61,7 +61,7 @@ describe("linkOwnerCards", () => {
     const ins = inserted(calls)!;
     // Model-written fields are scrubbed; verbatim prompts (values[7]) are kept as submitted.
     expect(JSON.stringify(ins.values.filter((_, i) => i !== 7))).not.toMatch(/[A-Z]{3}-\d{4}/);
-    expect(ins.values[7]).toBe(JSON.stringify(["用 SKL-0003 做"]));
+    expect(ins.values[7]).toBe(JSON.stringify([{ text: "用 SKL-0003 做" }]));
     expect(ins.values[1]).toBe("工具 A");
     expect(ins.values[4]).toBe("与 重叠");
     expect(calls.some((c) => c.text.includes("SELECT embedding FROM caphub_v2.capabilities WHERE id = $2"))).toBe(true);
@@ -154,7 +154,7 @@ describe("syncEntityFromOwnerCard", () => {
     const upd = calls.find((c) => c.text.includes("UPDATE caphub_v2.entities"))!;
     expect(upd.values[1]).toBe("工具 A");
     expect(JSON.stringify(upd.values.filter((_, i) => i !== 6))).not.toMatch(/[A-Z]{3}-\d{4}/);
-    expect(upd.values[6]).toBe(JSON.stringify(["用 SKL-0003 做"]));
+    expect(upd.values[6]).toBe(JSON.stringify([{ text: "用 SKL-0003 做" }]));
   });
 
   it("passes the scrubbed public card to the card merge, or NULL when the owner card has none", async () => {
@@ -204,10 +204,16 @@ describe("syncEntityFromOwnerCard preserves refreshed facts and prompts", () => 
   });
 
   it("merges prompts: card first, entity extras appended, deduped, capped", async () => {
-    const upd = await run({ prompts: ["a", "b"] }, ["b", "c"]);
-    expect(upd.values[6]).toBe(JSON.stringify(["a", "b", "c"]));
-    const many = Array.from({ length: 25 }, (_, i) => `e${i}`);
-    const capped = await run({ prompts: ["a"] }, many);
+    // Realistic owner shape: [{ text }]; entity side mixes {text} (owner-created) and string (pilot-created).
+    const upd = await run({ prompts: [{ text: "a" }, { text: "b" }] }, [{ text: "b" }, "c", { text: "d", extra: 1 }]);
+    expect(upd.values[6]).toBe(JSON.stringify([{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d", extra: 1 }]));
+    const strOnly = await run({ prompts: [{ text: "a" }] }, ["a", "z"]);
+    expect(strOnly.values[6]).toBe(JSON.stringify([{ text: "a" }, { text: "z" }]));
+    const many = Array.from({ length: 25 }, (_, i) => ({ text: `e${i}` }));
+    const capped = await run({ prompts: [{ text: "a" }] }, many);
     expect(JSON.parse(capped.values[6] as string)).toHaveLength(20);
+    expect(JSON.parse(capped.values[6] as string)[0]).toEqual({ text: "a" });
+    // An empty entity side keeps the card's prompts intact.
+    expect((await run({ prompts: [{ text: "a" }] }, null)).values[6]).toBe(JSON.stringify([{ text: "a" }]));
   });
 });
