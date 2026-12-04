@@ -341,7 +341,7 @@ export const dictEn: Dict = {
     colVerifiers: "Verifiers",
     colFirstAt: "First verified",
     colLastAt: "Last verified",
-    colWeeklyVerifiers: "Verifiers, week of {week}",
+    colWeeklyVerifiers: "Verifiers per week",
     noValue: "—"
   },
   notFound: {

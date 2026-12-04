@@ -346,7 +346,7 @@ export const dictZh = {
     colVerifiers: "验证人数",
     colFirstAt: "首次验证",
     colLastAt: "最近验证",
-    colWeeklyVerifiers: "周起始 {week} 验证人数",
+    colWeeklyVerifiers: "每周验证人数",
     noValue: "—"
   },
   notFound: {

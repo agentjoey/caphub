@@ -81,7 +81,10 @@ describe("PilotDashboardView", () => {
 
   it("renders the overlap table", () => {
     render(<PilotDashboardView dashboard={full} t={dictZh.pilot} />);
-    const [row] = rowsOf("档案重合").slice(1);
+    const rows = rowsOf("档案重合");
+    expect(within(rows[0]).getByText("每周验证人数").getAttribute("colspan")).toBe("4");
+    expect(within(rows[1]).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["12-01", "11-24", "11-17", "11-10"]);
+    const row = rows[2];
     expect(cells(row)).toEqual(["Shared tool", "3", "2026-11-21", "2026-12-02", "2", "1", "0", "0"]);
     expect(within(row).queryByRole("link")).toBeNull();
   });

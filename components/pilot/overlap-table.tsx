@@ -16,17 +16,20 @@ export function OverlapTable({ weeks, rows, t }: { weeks: string[]; rows: PilotD
           <table className="pilot-table" aria-label={t.overlapTitle}>
             <thead>
               <tr>
-                <th>{t.colEntity}</th>
-                <th className="num">{t.colVerifiers}</th>
-                <th className="num">{t.colFirstAt}</th>
-                <th className="num">{t.colLastAt}</th>
-                {weeks.map((w) => <th key={w} className="num">{format(t.colWeeklyVerifiers, { week: w })}</th>)}
+                <th rowSpan={2} className="pilot-table__title">{t.colEntity}</th>
+                <th rowSpan={2} className="num">{t.colVerifiers}</th>
+                <th rowSpan={2} className="num">{t.colFirstAt}</th>
+                <th rowSpan={2} className="num">{t.colLastAt}</th>
+                <th colSpan={weeks.length} className="pilot-table__group">{t.colWeeklyVerifiers}</th>
+              </tr>
+              <tr>
+                {weeks.map((w) => <th key={w} className="num" title={w}>{w.slice(5)}</th>)}
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.entityId}>
-                  <td>{r.title}</td>
+                  <td className="pilot-table__title">{r.title}</td>
                   <td className="num">{r.verifierCount}</td>
                   <td className="num">{day(r.firstAt)}</td>
                   <td className="num">{day(r.lastAt)}</td>

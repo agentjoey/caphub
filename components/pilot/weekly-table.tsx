@@ -27,7 +27,7 @@ export function WeeklyTable({ weeks, memberWeeks, t }: { weeks: PilotDashboard["
             <tbody>
               {weeks.map((w) => (
                 <tr key={w.weekStart}>
-                  <td className="num">{w.weekStart}</td>
+                  <td className="pilot-table__date">{w.weekStart}</td>
                   <td className="num">{w.submissions}</td>
                   <td className="num">{w.hits}</td>
                   <td className="num">{w.created}</td>

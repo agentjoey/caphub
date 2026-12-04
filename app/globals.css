@@ -1029,5 +1029,8 @@ a.video-moments__t:hover { color: var(--ink); }
 .pilot-table td, .pilot-table tbody th { padding: 8px 14px 8px 0; color: var(--ink); font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; vertical-align: top; border-bottom: 1px solid var(--hairline); }
 .pilot-table .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pilot-table__id { color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap; }
+.pilot-table .pilot-table__title { min-width: 16rem; }
+.pilot-table .pilot-table__group { text-align: center; border-bottom: 1px solid var(--hairline); }
+.pilot-table .pilot-table__date { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pilot-table__mark { text-align: center; }
 .pilot-table th:last-child, .pilot-table td:last-child { padding-right: 0; }
