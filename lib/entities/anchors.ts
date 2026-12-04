@@ -71,13 +71,31 @@ export const CONTENT_PLATFORM_HOSTS: readonly string[] = [
   "substack.com",
 ];
 
+function isTrackingParam(name: string): boolean {
+  const n = name.toLowerCase();
+  return n.startsWith("utm_") || n.startsWith("xsec_") || n.startsWith("share") || ["spm", "from", "si", "ref", "s", "t"].includes(n);
+}
+
+/** True when the original URL carries a query parameter that may select the content (e.g. `?id=1`). */
+function hasContentQuery(raw: string): boolean {
+  try {
+    for (const name of new URL(raw).searchParams.keys()) if (!isTrackingParam(name)) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 /**
  * Anchors for an item's source facts and source URL, deduped and ordered
  * github, then appstore, then url.
  *
  * A bare-host `url:` anchor (`url:<host>`, empty path) is too broad to dedupe on.
  * It is kept only when it comes from `sourceFacts.homepage` and the host is not a
- * content/social platform; otherwise it is dropped.
+ * content/social platform; otherwise it is dropped. A `url:` anchor is also dropped when the
+ * original URL had a non-tracking query parameter (the query is stripped from the anchor, so
+ * `?id=1` and `?id=2` would collide), or when it is a single-segment path on a content
+ * platform (a profile or channel page). A missed dedupe beats a wrong merge.
  */
 export function anchorsFromFacts(input: AnchorFacts): string[] {
   const candidates: Array<{ raw: string | null | undefined; fromHomepage: boolean }> = [
@@ -90,9 +108,18 @@ export function anchorsFromFacts(input: AnchorFacts): string[] {
     if (!raw) continue;
     const anchor = normalizeAnchorUrl(raw);
     if (!anchor) continue;
-    if (anchor.startsWith("url:") && !anchor.slice(4).includes("/") && !anchor.includes("?")) {
-      const host = anchor.slice(4);
-      if (!fromHomepage || CONTENT_PLATFORM_HOSTS.includes(host)) continue;
+    if (anchor.startsWith("url:")) {
+      const rest = anchor.slice(4);
+      const isYoutubeWatch = rest.startsWith("youtube.com/watch?v=");
+      if (!isYoutubeWatch && hasContentQuery(raw)) continue;
+      if (!rest.includes("/") && !rest.includes("?")) {
+        if (!fromHomepage || CONTENT_PLATFORM_HOSTS.includes(rest)) continue;
+      } else if (!isYoutubeWatch) {
+        const slash = rest.indexOf("/");
+        const host = rest.slice(0, slash);
+        const segCount = rest.slice(slash).split("/").filter(Boolean).length;
+        if (segCount === 1 && CONTENT_PLATFORM_HOSTS.includes(host)) continue;
+      }
     }
     anchors.add(anchor);
   }
