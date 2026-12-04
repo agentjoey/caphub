@@ -42,4 +42,28 @@ describe("anchorsFromFacts", () => {
   it("returns an empty list when there is nothing to anchor", () => {
     expect(anchorsFromFacts({ sourceFacts: null, sourceUrl: null })).toEqual([]);
   });
+
+  it("drops bare platform-homepage anchors from sourceUrl", () => {
+    expect(anchorsFromFacts({ sourceFacts: null, sourceUrl: "https://www.douyin.com" })).toEqual([]);
+  });
+
+  it("drops a bare platform homepage even when it comes from homepage", () => {
+    expect(anchorsFromFacts({ sourceFacts: { homepage: "https://douyin.com/" }, sourceUrl: null })).toEqual([]);
+  });
+
+  it("keeps a bare non-platform homepage anchor", () => {
+    expect(anchorsFromFacts({ sourceFacts: { homepage: "https://voicestudio.sh" }, sourceUrl: null })).toEqual([
+      "url:voicestudio.sh",
+    ]);
+  });
+
+  it("drops a bare non-platform host when it comes from sourceUrl", () => {
+    expect(anchorsFromFacts({ sourceFacts: null, sourceUrl: "https://voicestudio.sh" })).toEqual([]);
+  });
+
+  it("keeps a specific platform page anchor from sourceUrl", () => {
+    expect(anchorsFromFacts({ sourceFacts: null, sourceUrl: "https://www.douyin.com/video/123" })).toEqual([
+      "url:douyin.com/video/123",
+    ]);
+  });
 });

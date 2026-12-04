@@ -50,21 +50,51 @@ export function normalizeAnchorUrl(raw: string): string | null {
   return `url:${host}${path}`;
 }
 
+/** Content/social platforms: a bare host here is a homepage, not a specific thing. */
+export const CONTENT_PLATFORM_HOSTS: readonly string[] = [
+  "douyin.com",
+  "tiktok.com",
+  "x.com",
+  "twitter.com",
+  "youtube.com",
+  "bilibili.com",
+  "xiaohongshu.com",
+  "weibo.com",
+  "zhihu.com",
+  "mp.weixin.qq.com",
+  "reddit.com",
+  "instagram.com",
+  "facebook.com",
+  "linkedin.com",
+  "github.com",
+  "medium.com",
+  "substack.com",
+];
+
 /**
  * Anchors for an item's source facts and source URL, deduped and ordered
  * github, then appstore, then url.
+ *
+ * A bare-host `url:` anchor (`url:<host>`, empty path) is too broad to dedupe on.
+ * It is kept only when it comes from `sourceFacts.homepage` and the host is not a
+ * content/social platform; otherwise it is dropped.
  */
 export function anchorsFromFacts(input: AnchorFacts): string[] {
-  const candidates = [
-    input.sourceFacts?.repo_url,
-    input.sourceFacts?.homepage,
-    input.sourceUrl,
+  const candidates: Array<{ raw: string | null | undefined; fromHomepage: boolean }> = [
+    { raw: input.sourceFacts?.repo_url, fromHomepage: false },
+    { raw: input.sourceFacts?.homepage, fromHomepage: true },
+    { raw: input.sourceUrl, fromHomepage: false },
   ];
   const anchors = new Set<string>();
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    const anchor = normalizeAnchorUrl(candidate);
-    if (anchor) anchors.add(anchor);
+  for (const { raw, fromHomepage } of candidates) {
+    if (!raw) continue;
+    const anchor = normalizeAnchorUrl(raw);
+    if (!anchor) continue;
+    if (anchor.startsWith("url:") && !anchor.slice(4).includes("/") && !anchor.includes("?")) {
+      const host = anchor.slice(4);
+      if (!fromHomepage || CONTENT_PLATFORM_HOSTS.includes(host)) continue;
+    }
+    anchors.add(anchor);
   }
   return [...anchors].sort(
     (a, b) => PRIORITY[anchorKind(a)] - PRIORITY[anchorKind(b)],
