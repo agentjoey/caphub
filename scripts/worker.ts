@@ -7,6 +7,7 @@ import { createEnrichDeps, runEnrichment } from "../lib/analysis/enrich";
 import { runPipeline } from "../lib/analysis/pipeline";
 import { loadConfig, type WorkerConfig } from "../lib/config";
 import { createPool } from "../lib/db/pool";
+import { ensureOwnerTelegramId } from "../lib/members/members";
 import { createDeepSeekCall } from "../lib/providers/deepseek";
 import { createGeminiEmbed } from "../lib/providers/gemini-embed";
 import { purgeDeletedCapabilities, sweepRetention } from "../lib/retention/retention";
@@ -215,6 +216,7 @@ async function main() {
     if (config.telegram.enabled) {
       if (mode === "daemon") {
         const wiring = buildTelegramWiring(config, pool, objects, log);
+        await ensureOwnerTelegramId(pool, config.telegram.ownerChatId!);
         // M3.7 controller ruling: once Telegram is actually wired up (daemon mode, same gate as
         // the poll loop/notify tick above), enrichment edits the card's already-sent message in
         // place with its freshly enriched render — see lib/analysis/enrich.ts's

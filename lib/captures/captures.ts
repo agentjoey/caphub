@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import type { Pipeline } from "../config";
 import { newId } from "../ids";
+import { OWNER_MEMBER_ID } from "../members/members";
 import { stripNul } from "../text/sanitize";
 import type { ObjectStore } from "../storage/s3";
 import { makeThumbnail, thumbKeyFor } from "../storage/thumbs";
@@ -10,8 +11,14 @@ export interface SubmitResult { captureId: string; runId: string | null; duplica
 
 export async function submitCapture(
   deps: { pool: Pool; objects: ObjectStore; pipeline: Pipeline },
-  input: CaptureInput
+  input: CaptureInput & { memberId?: string }
 ): Promise<SubmitResult> {
+  // Temporary tripwire: non-owner captures would enter the owner pipeline and reach the owner
+  // library. A1-2 (AJ-1636) removes this when the pilot pipeline branches by member.
+  if (input.memberId !== undefined && input.memberId !== OWNER_MEMBER_ID) {
+    throw new Error("non-owner captures are not wired yet (AJ-1636)");
+  }
+  const memberId = input.memberId ?? OWNER_MEMBER_ID;
   const dedupeKey = dedupeKeyFor(input);
   const objectRef = input.kind === "image" ? await deps.objects.putIfAbsent(input.bytes, input.mimeType) : null;
   let thumbKey: string | null = null;
@@ -45,20 +52,20 @@ export async function submitCapture(
         [objectRef.key]
       );
     }
-    const existing = await client.query<{ id: string }>("SELECT id FROM caphub_v2.captures WHERE dedupe_key = $1", [dedupeKey]);
+    const existing = await client.query<{ id: string }>("SELECT id FROM caphub_v2.captures WHERE dedupe_key = $1 AND member_id = $2", [dedupeKey, memberId]);
     if (existing.rows[0]) {
       await client.query("COMMIT");
       return { captureId: existing.rows[0].id, runId: null, duplicate: true };
     }
     const captureId = newId("cap");
     await client.query(
-      `INSERT INTO caphub_v2.captures (id, source, kind, object_key, mime_type, text, url, dedupe_key, telegram_chat_id, telegram_message_id, thumb_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      `INSERT INTO caphub_v2.captures (id, source, kind, object_key, mime_type, text, url, dedupe_key, telegram_chat_id, telegram_message_id, thumb_key, member_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [captureId, input.source, input.kind, objectRef?.key ?? null,
         input.kind === "image" ? input.mimeType : null,
         input.kind === "text" ? stripNul(input.text) : null,
         input.kind === "url" ? normalizeUrl(input.url) : null,
-        dedupeKey, input.telegram?.chatId ?? null, input.telegram?.messageId ?? null, thumbKey]
+        dedupeKey, input.telegram?.chatId ?? null, input.telegram?.messageId ?? null, thumbKey, memberId]
     );
     const runId = newId("run");
     await client.query(
