@@ -45,6 +45,18 @@ describe("formatPilotCard", () => {
     }
   });
 
+  it("keeps a maxed-out card with the notice within the Telegram limit", () => {
+    const long = "长😀".repeat(2000);
+    for (const input of [
+      { ...CARD, title: long, summary: long, sourceUrl: `https://example.com/${"a".repeat(3000)}` },
+      { ...CARD, title: long, publicCard: PUBLIC_CARD }
+    ]) {
+      const { text } = formatPilotCard({ ...input, promptUnresolved: 2 });
+      expect(telegramTextLength(text)).toBeLessThanOrEqual(TELEGRAM_MESSAGE_MAX_LEN);
+      expect(text).toContain(PROMPT_UNRESOLVED_LINE);
+    }
+  });
+
   it("shows the type label in Chinese", () => {
     expect(formatPilotCard(CARD).text).toContain("类型：");
     expect(formatPilotCard(CARD).text).not.toMatch(/类型：skill/);

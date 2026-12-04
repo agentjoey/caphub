@@ -153,7 +153,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
   };
 
   const attachHit = async (
-    found: Hit, adopt?: { publicCard: Record<string, unknown>; promptUnresolved: number; anchors: string[] }
+    found: Hit, adopt?: { publicCard: Record<string, unknown>; anchors: string[] }
   ): Promise<PilotResult> => {
     const item = await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
       // A post-analysis hit already paid for a public card; an older entity without one adopts it.
@@ -162,11 +162,6 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
         await db.query(
           "UPDATE caphub_v2.entities SET card = jsonb_set(card, '{public_card}', $2::jsonb), updated_at = now() WHERE id = $1 AND NOT (card ? 'public_card')",
           [found.entityId, jsonStringifyStripNul(adopt.publicCard)]
-        );
-        // R13: the unlocated-prompt count rides along with the same guard, never overwriting.
-        await db.query(
-          "UPDATE caphub_v2.entities SET card = jsonb_set(card, '{prompt_unresolved}', $2::jsonb) WHERE id = $1 AND NOT (card ? 'prompt_unresolved')",
-          [found.entityId, JSON.stringify(adopt.promptUnresolved)]
         );
         // R9: this capture's anchors join the hit entity (an anchor a live entity holds stays put).
         await attachAnchors(db, found.entityId, adopt.anchors);
@@ -248,7 +243,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     } catch (error) {
       console.warn(`pilot: post-analysis match failed, creating a new entity (${error instanceof Error ? error.message : String(error)})`);
     }
-    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score }, { publicCard, promptUnresolved: found.unresolved, anchors: entityAnchors });
+    if (v) return attachHit({ entityId: v.entityId, method: "vector", score: v.score }, { publicCard, anchors: entityAnchors });
   }
 
   // Entity creation and its first reference commit together: the orphan-entity purge would

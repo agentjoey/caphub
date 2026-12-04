@@ -545,14 +545,11 @@ describe("runPilotPipeline", () => {
       expect(order.indexOf(anchorInserts[0].text)).toBeLessThan(order.findIndex((t) => t.includes("INSERT INTO caphub_v2.member_items")));
     });
 
-    it("records the unlocated prompt count on the hit entity only when it has none yet (R13)", async () => {
+    it("never writes this capture's unlocated-prompt count onto the hit entity (R13)", async () => {
       const { d, sql } = deps("text", { vector: { id: "ent_old", score: 0.97 } });
       await run(d);
       await settle();
-      const fill = find(sql, "jsonb_set(card, '{prompt_unresolved}'")[0];
-      expect(fill.client).toBe(true);
-      expect(fill.text).toContain("NOT (card ? 'prompt_unresolved')");
-      expect(fill.values).toEqual(["ent_old", "0"]);
+      expect(find(sql, "jsonb_set(card, '{prompt_unresolved}'")).toEqual([]);
     });
 
     it("a pre-analysis hit adds no anchors and fills nothing", async () => {
