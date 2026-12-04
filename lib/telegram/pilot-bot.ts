@@ -5,7 +5,7 @@ import type { CaptureInput } from "../captures/dedupe";
 import { rejectMatch } from "../entities/reject";
 import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, searchMemberItems } from "../members/items";
 import { findMemberByTelegramId, OWNER_MEMBER_ID, registerPilot, type Member } from "../members/members";
-import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, restoreDuplicateItem } from "../members/usage";
+import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, recordReceiptChat, restoreDuplicateItem } from "../members/usage";
 import type { ObjectStore } from "../storage/s3";
 import type { InlineKeyboardMarkup, TelegramApi } from "./api";
 import { downloadTelegramImage } from "./capture";
@@ -101,14 +101,47 @@ async function overLimit(deps: PilotBotDeps, member: Member): Promise<boolean> {
   return (await countRunsToday(deps.pool, member.id)) >= deps.dailyLimit;
 }
 
-/** Sends the "verifying" receipt and links it to the capture so the result can edit it later. */
-async function sendReceipt(deps: PilotBotDeps, update: Submission, captureId: string): Promise<void> {
-  const messageId = await send(deps, update, PILOT_TEXT.verifying);
-  if (messageId === null) return;
+/**
+ * Links the message now showing "verifying" to the capture so the result can edit it later. When
+ * none could be shown (`messageId` null), still links the chat so the result is sent as a new
+ * message. Never throws.
+ */
+async function linkReceipt(
+  deps: PilotBotDeps, member: Member, captureId: string, chatId: number, messageId: number | null
+): Promise<void> {
   try {
-    await recordTelegramReceipt(deps.pool, captureId, { chatId: update.chatId, messageId });
+    if (messageId === null) await recordReceiptChat(deps.pool, member.id, captureId, chatId);
+    else await recordTelegramReceipt(deps.pool, captureId, { chatId, messageId });
   } catch (error) {
     logOf(deps)({ msg: "pilot receipt record failed", captureId, error: errorMessage(error) });
+  }
+}
+
+/** Sends the "verifying" receipt and links it (or, if the send failed, the chat) to the capture. */
+async function sendReceipt(deps: PilotBotDeps, member: Member, update: Submission, captureId: string): Promise<void> {
+  const messageId = await send(deps, update, PILOT_TEXT.verifying);
+  await linkReceipt(deps, member, captureId, update.chatId, messageId);
+}
+
+/**
+ * Answers a press on a button we don't act on, silently, so it stops spinning — unless the sender
+ * is a blocked member (R11: no api call at all) or the owner row. Never throws.
+ */
+async function answerStray(
+  deps: PilotBotDeps, update: Extract<PilotUpdate, { kind: "ignored"; callbackId: string }>
+): Promise<void> {
+  let member: Member | null;
+  try {
+    member = await findMemberByTelegramId(deps.pool, update.from.telegramUserId);
+  } catch (error) {
+    logOf(deps)({ msg: "pilot stray callback lookup failed", error: errorMessage(error) });
+    return;
+  }
+  if (member && (member.status === "blocked" || member.role === "owner" || member.id === OWNER_MEMBER_ID)) return;
+  try {
+    await deps.api.answerCallbackQuery({ callbackQueryId: update.callbackId });
+  } catch (error) {
+    logOf(deps)({ msg: "pilot answerCallbackQuery failed", error: errorMessage(error) });
   }
 }
 
@@ -156,7 +189,7 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
     { pool: deps.pool, objects: deps.objects, pipeline: deps.pipeline }, { ...input, memberId: member.id }
   );
   if (!result.duplicate) {
-    await sendReceipt(deps, update, result.captureId);
+    await sendReceipt(deps, member, update, result.captureId);
     // Non-duplicate submissions always queue a run.
     return { kind: "submitted", captureId: result.captureId, runId: result.runId as string };
   }
@@ -180,7 +213,7 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
   }
   const queued = await queueAnalysisRun(deps.pool, member.id, result.captureId, deps.pipeline);
   if (!queued) throw new Error(`queueAnalysisRun: capture ${result.captureId} not owned by ${member.id}`);
-  await sendReceipt(deps, update, result.captureId);
+  await sendReceipt(deps, member, update, result.captureId);
   return { kind: "submitted", captureId: result.captureId, runId: queued.runId };
 }
 
@@ -246,13 +279,7 @@ async function handleCallback(deps: PilotBotDeps, member: Member, update: Callba
   }
   await answer();
   const messageId = await editOrSend(deps, update, PILOT_TEXT.verifying);
-  if (messageId !== null) {
-    try {
-      await recordTelegramReceipt(deps.pool, item.captureId, { chatId: update.chatId, messageId });
-    } catch (error) {
-      logOf(deps)({ msg: "pilot receipt record failed", captureId: item.captureId, error: errorMessage(error) });
-    }
-  }
+  await linkReceipt(deps, member, item.captureId, update.chatId, messageId);
   return { kind: "rejected", runId: run.runId };
 }
 
@@ -262,7 +289,10 @@ async function handleCallback(deps: PilotBotDeps, member: Member, update: Callba
  */
 export async function handlePilotUpdate(deps: PilotBotDeps, raw: unknown): Promise<PilotOutcome> {
   const update = classifyPilotUpdate(raw);
-  if (update.kind === "ignored") return { kind: "ignored", reason: update.reason };
+  if (update.kind === "ignored") {
+    if ("callbackId" in update) await answerStray(deps, update);
+    return { kind: "ignored", reason: update.reason };
+  }
   const answer = answerOnce(deps, update);
 
   try {

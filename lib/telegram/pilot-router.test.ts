@@ -140,7 +140,7 @@ describe("pilot callback data", () => {
   it("does not match inherited Object.prototype keys", () => {
     for (const code of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
       expect(decodePilotCallback(`${code}|x`)).toBeNull();
-      expect(classifyPilotUpdate(cb(`${code}|x`))).toEqual({ kind: "ignored", reason: "bad-callback" });
+      expect(classifyPilotUpdate(cb(`${code}|x`))).toEqual({ kind: "ignored", reason: "bad-callback", callbackId: "cbq1", from: SENDER });
     }
   });
 
@@ -162,8 +162,12 @@ describe("pilot callback data", () => {
     });
     expect(classifyPilotUpdate(cb("pr"))).toMatchObject({ kind: "callback", action: "register", itemId: null });
     for (const bad of ["k|cab_x|123", "pd|", "pd|a|b", "x".repeat(65), undefined, 5]) {
-      expect(classifyPilotUpdate(cb(bad))).toEqual({ kind: "ignored", reason: "bad-callback" });
+      expect(classifyPilotUpdate(cb(bad))).toEqual({ kind: "ignored", reason: "bad-callback", callbackId: "cbq1", from: SENDER });
     }
+    // Without a callback id there is nothing to answer.
+    const noId = cb("k|cab_x|123") as { callback_query: Record<string, unknown> };
+    delete noId.callback_query.id;
+    expect(classifyPilotUpdate(noId)).toEqual({ kind: "ignored", reason: "bad-callback" });
   });
 });
 

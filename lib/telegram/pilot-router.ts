@@ -25,6 +25,9 @@ interface PilotBase {
 
 export type PilotUpdate =
   | { kind: "ignored"; reason: "not-private" | "no-sender" | "unsupported" | "bad-callback" }
+  // A private-chat button press with data we don't act on: still carries what is needed to
+  // answer it (so the button stops spinning) and to check the sender first.
+  | { kind: "ignored"; reason: "bad-callback"; callbackId: string; from: PilotSender }
   | ({ kind: "image"; fileId: string } & PilotBase)
   | ({ kind: "url"; url: string } & PilotBase)
   | ({ kind: "text"; text: string; truncated: boolean } & PilotBase)
@@ -124,7 +127,8 @@ export function classifyPilotUpdate(update: unknown): PilotUpdate {
     const callbackId = str(callbackQuery, "id");
     const data = str(callbackQuery, "data");
     const decoded = callbackId !== undefined && data !== undefined ? decodePilotCallback(data) : null;
-    if (callbackId === undefined || !decoded) return { kind: "ignored", reason: "bad-callback" };
+    if (callbackId === undefined) return { kind: "ignored", reason: "bad-callback" };
+    if (!decoded) return { kind: "ignored", reason: "bad-callback", callbackId, from };
     return { kind: "callback", ...base, callbackId, ...decoded };
   }
 

@@ -84,6 +84,29 @@ describe("runPilotNotify", () => {
     expect(select.text).toContain("LIMIT 10");
     expect(select.values).toEqual(["mem_owner"]);
     expect(select.text).not.toContain("capabilities");
+    // A capture whose receipt failed has a chat but no message id; it must still be selected.
+    expect(select.text).toContain("c.telegram_chat_id IS NOT NULL");
+    expect(select.text).not.toContain("telegram_message_id IS NOT NULL");
+  });
+
+  it("sends a new message (no edit) when the capture has a chat but no receipt message, and records its id", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow({ telegramMessageId: null })] });
+    const { api, edited, sent } = fakeApi();
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("notified");
+    expect(edited).toEqual([]);
+    const expected = formatPilotCard(CARD);
+    expect(sent).toEqual([{ chatId: "2000", text: expected.text, replyMarkup: expected.replyMarkup }]);
+    const record = calls.find((c) => c.text.includes("UPDATE caphub_v2.captures SET telegram_message_id"))!;
+    expect(record.values).toEqual(["cap_1", "901"]);
+    expect(notifiedUpdate(calls)).toBeDefined();
+  });
+
+  it("a chat-only capture whose send fails transiently stays unpushed", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow({ telegramMessageId: null })] });
+    const { api, edited } = fakeApi({ sendMessage: async () => { throw new TelegramError(502, "Bad Gateway"); } });
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("error");
+    expect(edited).toEqual([]);
+    expect(notifiedUpdate(calls)).toBeUndefined();
   });
 
   it("edits the receipt in the capture's own chat with the pilot card, then marks the run pushed", async () => {

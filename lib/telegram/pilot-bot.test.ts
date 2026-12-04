@@ -3,7 +3,7 @@ import { recordTelegramReceipt, submitCapture } from "../captures/captures";
 import { rejectMatch } from "../entities/reject";
 import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, searchMemberItems, type MemberItem } from "../members/items";
 import { findMemberByTelegramId, registerPilot, type Member } from "../members/members";
-import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, restoreDuplicateItem } from "../members/usage";
+import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, recordReceiptChat, restoreDuplicateItem } from "../members/usage";
 import { handlePilotUpdate, type PilotBotDeps } from "./pilot-bot";
 import { PILOT_TEXT } from "./pilot-format";
 
@@ -17,7 +17,7 @@ vi.mock("../members/items", () => ({
 }));
 vi.mock("../members/usage", () => ({
   countRunsToday: vi.fn(), restoreDuplicateItem: vi.fn(), hasActiveRun: vi.fn(),
-  queueAnalysisRun: vi.fn(), isCaptureObjectPurged: vi.fn()
+  queueAnalysisRun: vi.fn(), isCaptureObjectPurged: vi.fn(), recordReceiptChat: vi.fn()
 }));
 vi.mock("../entities/reject", () => ({ rejectMatch: vi.fn() }));
 vi.mock("../captures/captures", () => ({ submitCapture: vi.fn(), recordTelegramReceipt: vi.fn() }));
@@ -163,6 +163,35 @@ describe("member gating", () => {
     expect(deleteMemberItem).not.toHaveBeenCalled();
   });
 
+  it("a press on a button the bot does not act on (e.g. an owner k| button) is answered silently", async () => {
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, callback("k|cab_x|123"))).toEqual({ kind: "ignored", reason: "bad-callback" });
+    expect(findMemberByTelegramId).toHaveBeenCalledWith(POOL, String(USER_ID));
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1" } }]);
+  });
+
+  it("a stranger's unknown button press is answered silently too", async () => {
+    vi.mocked(findMemberByTelegramId).mockResolvedValue(null);
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, callback("pd|"))).toEqual({ kind: "ignored", reason: "bad-callback" });
+    expect(calls).toEqual([{ method: "answerCallbackQuery", params: { callbackQueryId: "cq1" } }]);
+  });
+
+  it("a blocked member's unknown button press makes no api call (R11)", async () => {
+    vi.mocked(findMemberByTelegramId).mockResolvedValue({ ...PILOT, status: "blocked" });
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, callback("k|cab_x|123"))).toEqual({ kind: "ignored", reason: "bad-callback" });
+    expect(calls).toEqual([]);
+  });
+
+  it("an unknown button press is left unanswered, without throwing, when the member lookup fails", async () => {
+    vi.mocked(findMemberByTelegramId).mockRejectedValue(new Error("db down"));
+    const { deps, calls, logs } = makeDeps();
+    expect(await handlePilotUpdate(deps, callback("k|cab_x|123"))).toEqual({ kind: "ignored", reason: "bad-callback" });
+    expect(calls).toEqual([]);
+    expect(logs.length).toBeGreaterThan(0);
+  });
+
   it("the owner row is ignored without any api call", async () => {
     vi.mocked(findMemberByTelegramId).mockResolvedValue({ ...PILOT, id: "mem_owner", role: "owner" });
     const { deps, calls } = makeDeps();
@@ -193,6 +222,21 @@ describe("submission", () => {
     expect(methods(calls)).toEqual(["getFile", "downloadFile", "sendMessage"]);
     expect(calls[2].params).toMatchObject({ chatId: CHAT_ID, text: PILOT_TEXT.verifying, replyToMessageId: 10 });
     expect(recordTelegramReceipt).toHaveBeenCalledWith(POOL, "cap_1", { chatId: CHAT_ID, messageId: 900 });
+  });
+
+  it("when the receipt can't be sent, still links the chat (no message id) so the result is pushed", async () => {
+    const { deps, api } = makeDeps();
+    api.sendMessage.mockRejectedValueOnce(new Error("network down"));
+    expect(await handlePilotUpdate(deps, textMsg("a tool"))).toEqual({ kind: "submitted", captureId: "cap_1", runId: "run_1" });
+    expect(recordReceiptChat).toHaveBeenCalledWith(POOL, "mem_p1", "cap_1", CHAT_ID);
+    expect(recordTelegramReceipt).not.toHaveBeenCalled();
+  });
+
+  it("a receipt that was sent is recorded with its message id, not as chat-only", async () => {
+    const { deps } = makeDeps();
+    await handlePilotUpdate(deps, textMsg("a tool"));
+    expect(recordTelegramReceipt).toHaveBeenCalledWith(POOL, "cap_1", { chatId: CHAT_ID, messageId: 900 });
+    expect(recordReceiptChat).not.toHaveBeenCalled();
   });
 
   it("usage 20 of 20 replies limited before any download or submit", async () => {
@@ -386,6 +430,18 @@ describe("buttons", () => {
     expect(answers(calls)).toEqual([{ callbackQueryId: "cq1" }]);
     expect(calls[1]).toEqual({ method: "editMessageText", params: { chatId: CHAT_ID, messageId: 77, text: PILOT_TEXT.verifying } });
     expect(recordTelegramReceipt).toHaveBeenCalledWith(POOL, "cap_9", { chatId: CHAT_ID, messageId: 77 });
+  });
+
+  it("not-this links the chat without a message id when the verifying edit and send both fail", async () => {
+    vi.mocked(getMemberItem).mockResolvedValue(ITEM);
+    vi.mocked(isCaptureObjectPurged).mockResolvedValue(false);
+    vi.mocked(rejectMatch).mockResolvedValue({ runId: "run_7" });
+    const { deps, api } = makeDeps();
+    api.editMessageText.mockRejectedValueOnce(new Error("edit failed"));
+    api.sendMessage.mockRejectedValueOnce(new Error("send failed"));
+    expect(await handlePilotUpdate(deps, callback("pn|itm_x"))).toEqual({ kind: "rejected", runId: "run_7" });
+    expect(recordReceiptChat).toHaveBeenCalledWith(POOL, "mem_p1", "cap_9", CHAT_ID);
+    expect(recordTelegramReceipt).not.toHaveBeenCalled();
   });
 
   it("not-this toasts not found when rejectMatch finds no item", async () => {

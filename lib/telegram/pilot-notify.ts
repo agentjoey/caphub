@@ -15,12 +15,14 @@ interface PilotRun {
   state: "done" | "failed";
   errorCode: string | null;
   telegramChatId: string;
-  telegramMessageId: string;
+  /** Null when the "verifying" receipt could not be sent: the result goes out as a new message. */
+  telegramMessageId: string | null;
 }
 
 /**
- * Finished, unpushed analysis runs of non-owner captures that carry a receipt message — one row
- * per capture (its latest such run), oldest first. Nothing here reads the owner's library.
+ * Finished, unpushed analysis runs of non-owner captures linked to a chat (with or without a
+ * receipt message) — one row per capture (its latest such run), oldest first. Nothing here reads
+ * the owner's library.
  */
 async function selectPilotRuns(pool: Pool): Promise<PilotRun[]> {
   const { rows } = await pool.query<PilotRun>(
@@ -33,7 +35,7 @@ async function selectPilotRuns(pool: Pool): Promise<PilotRun[]> {
        JOIN caphub_v2.captures c ON c.id = ar.capture_id
        WHERE ar.kind = 'analysis' AND ar.state IN ('done', 'failed') AND ar.notified_at IS NULL
          AND c.member_id <> $1
-         AND c.telegram_chat_id IS NOT NULL AND c.telegram_message_id IS NOT NULL
+         AND c.telegram_chat_id IS NOT NULL
        ORDER BY c.id, coalesce(ar.finished_at, ar.created_at) DESC
      ) latest
      ORDER BY "finishedAt"
@@ -75,27 +77,29 @@ async function buildMessage(pool: Pool, run: PilotRun): Promise<{ text: string; 
 
 /**
  * Pushes one pilot result to the capture's own chat (never the owner chat): edits the receipt,
- * or sends a new message when the receipt can't be edited. "notified" on success, "retired" for a
+ * or sends a new message when there is none or it can't be edited. "notified" on success, "retired" for a
  * permanent chat-local failure (blocked bot, chat gone), "error" for anything worth retrying.
  */
 async function attemptDelivery(
   deps: NotifyTickDeps, run: PilotRun, message: { text: string; replyMarkup?: InlineKeyboardMarkup }
 ): Promise<"notified" | "retired" | "parse-error" | "error"> {
   const chatId = run.telegramChatId;
-  try {
-    await deps.api.editMessageText({
-      chatId, messageId: Number(run.telegramMessageId), text: message.text,
-      replyMarkup: message.replyMarkup ?? { inline_keyboard: [] }
-    });
-    return "notified";
-  } catch (error) {
-    if (isMessageNotModified(error)) return "notified";
-    if (isTransient(error)) {
-      deps.log?.({ pilotNotify: "edit-failed-transient", capture: run.captureId });
-      return "error";
+  if (run.telegramMessageId !== null) {
+    try {
+      await deps.api.editMessageText({
+        chatId, messageId: Number(run.telegramMessageId), text: message.text,
+        replyMarkup: message.replyMarkup ?? { inline_keyboard: [] }
+      });
+      return "notified";
+    } catch (error) {
+      if (isMessageNotModified(error)) return "notified";
+      if (isTransient(error)) {
+        deps.log?.({ pilotNotify: "edit-failed-transient", capture: run.captureId });
+        return "error";
+      }
+      if (isEntityParseError(error)) return "parse-error";
+      deps.log?.({ pilotNotify: "edit-failed-fallback-send", capture: run.captureId });
     }
-    if (isEntityParseError(error)) return "parse-error";
-    deps.log?.({ pilotNotify: "edit-failed-fallback-send", capture: run.captureId });
   }
 
   let sent;

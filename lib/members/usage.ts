@@ -83,6 +83,17 @@ export async function queueAnalysisRun(
   return rows[0] ? { runId: rows[0].id } : null;
 }
 
+/**
+ * Links the member's capture to their chat when the "verifying" receipt could not be sent (or
+ * shown), with no message id: the result push then sends a new message instead of editing one.
+ */
+export async function recordReceiptChat(pool: Queryable, memberId: string, captureId: string, chatId: number): Promise<void> {
+  await pool.query(
+    "UPDATE caphub_v2.captures SET telegram_chat_id = $3, telegram_message_id = NULL WHERE id = $2 AND member_id = $1",
+    [memberId, captureId, String(chatId)]
+  );
+}
+
 /** R10: whether an image capture's original has been purged by retention. False for non-images. */
 export async function isCaptureObjectPurged(pool: Queryable, memberId: string, captureId: string): Promise<boolean> {
   const { rows } = await pool.query<{ purged: boolean }>(
