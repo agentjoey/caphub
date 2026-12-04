@@ -837,7 +837,7 @@ a.badge--status-superseded:hover { border-color: var(--ink); }
 .public-card__usage li > :last-child { min-width: 0; overflow-wrap: anywhere; }
 .public-card__usage code { font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; }
 .public-card__basis { flex: none; color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-xs); }
-.public-card__basis[data-basis="inferred"] { color: var(--amber); }
+.public-card__basis[data-basis="inferred"] { color: var(--amber-text); }
 .source-facts { display: grid; gap: var(--space-2); font-size: var(--text-sm); }
 .source-facts__row { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: var(--space-4); align-items: baseline; }
 .source-facts dt { color: var(--ink-faint); white-space: nowrap; }

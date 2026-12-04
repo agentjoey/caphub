@@ -160,7 +160,7 @@ export const dictZh = {
     enrichedBadgeAria: "第二轮补充调研于 {date} 完成",
     sourcePrompts: "Prompt 原文",
     promptIndex: "第 {n} 条",
-    publicCard: { does: "能帮你干什么", verified: "验证结论", goodFor: "适合", notFor: "不适合", setup: "上手成本", setupReady: "装上即用", setupConfig: "要配置", cautions: "注意", usage: "用法", basisSource: "原文", basisInferred: "推断" },
+    publicCard: { does: "能帮你干什么", verified: "验证结论", goodFor: "适合", notFor: "不适合", setup: "上手成本", setupReady: "装上即用", setupConfig: "要配置", cautions: "注意", usage: "用法", basisSource: "原文", basisInferred: "推断", listSeparator: "、" },
     video: "视频",
     videoMeta: "{channel} · {duration}",
     videoUnknownDuration: "未知",

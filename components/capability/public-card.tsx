@@ -27,8 +27,8 @@ export function PublicCard({ card, locale = "zh" }: { card: StoredPublicCard | n
       </div>
       <Bullets title={t.verified} items={card.verified} />
       <div className="public-card__fit">
-        <div><h3 className="public-card__label">{t.goodFor}</h3><p>{card.good_for.join("、")}</p></div>
-        <div><h3 className="public-card__label">{t.notFor}</h3><p>{card.not_for.join("、")}</p></div>
+        <div><h3 className="public-card__label">{t.goodFor}</h3><p>{card.good_for.join(t.listSeparator)}</p></div>
+        <div><h3 className="public-card__label">{t.notFor}</h3><p>{card.not_for.join(t.listSeparator)}</p></div>
       </div>
       <div className="public-card__block">
         <h3 className="public-card__label">{t.setup}</h3>
