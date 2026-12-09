@@ -33,8 +33,11 @@ missing required variable fails startup with the names listed. Values are never 
 - `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` (default `caphub-objects`)
 - `CF_ACCESS_AUD`, `CF_ACCESS_TEAM_DOMAIN`
 - `PIPELINE` (pipeline new captures are queued for)
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_CHAT_ID` — for the Mini App sign-in (`/api/mini/session`
+  verifies Telegram's initData signature with the token and admits only the owner id). Without
+  them every `/mini` path answers 401.
 
-Not on `web`: provider keys, Telegram variables.
+Not on `web`: provider keys, `TELEGRAM_ENABLED`.
 
 `worker` (Railway, role `worker`):
 
@@ -232,3 +235,34 @@ rolling deploy with the switch flipped afterward.
 6. **Rollback**: set `TELEGRAM_ENABLED` back to `false` and let `worker` redeploy. No schema
    rollback is needed — migration 006 is additive and inert with the flag off (the bot simply
    stops polling; in-flight `getUpdates` offset state is left in place for a future re-enable).
+
+## Mini App outside Cloudflare Access (AJ-1723)
+
+The Telegram Mini App does not go through Cloudflare Access. An Access login inside Telegram's
+WebView redirects away and back, which drops the `#tgWebAppData` fragment that carries Telegram's
+signed initData, so the first open after Access expired never signed in. The Mini App's only
+credential is the mini session cookie minted from that signed initData (owner id only); the app's
+guard (`lib/auth/guard.ts`) checks it on these paths and never accepts it anywhere else.
+
+Release order (the code works behind Access too, so deploy it first):
+
+1. Merge and let `web` deploy.
+2. In Cloudflare Zero Trust → Access → Applications, add a **Bypass** policy (Include: Everyone),
+   either on the existing caphub application scoped to these paths or as a separate self-hosted
+   application with these paths, placed so it wins over the caphub application:
+   - `caphub.agentjoey.ai/mini` and `caphub.agentjoey.ai/mini/*`
+   - `caphub.agentjoey.ai/api/mini/*`
+   - `caphub.agentjoey.ai/_next/static/*` (public build assets and fonts the Mini App loads)
+   - `caphub.agentjoey.ai/favicon.ico`
+   Do **not** bypass `/api/objects/*`, `/api/mcp`, `/library`, `/review` or `/`; the Mini App uses
+   its own image proxy `/api/mini/objects/*`.
+3. Check, from a phone in Telegram with no Access session (or a private browser for the 401s):
+   - Opening the Mini App from the bot menu signs in on the first open, with no Access code.
+   - `https://caphub.agentjoey.ai/mini/library/x` in a private browser answers 401, not the Access
+     login page; `https://caphub.agentjoey.ai/library` still shows the Access login page.
+   - A failed sign-in shows 「Telegram 登录失败，请关闭后重新打开小程序。」 and the web log has a
+     `mini_session_client_failure` line with its reason code.
+
+Rollback: delete the Bypass policy. Access then fronts `/mini` again and the code still works
+behind it (the original failure mode returns: the first open after Access expires fails).
+

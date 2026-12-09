@@ -19,12 +19,53 @@ function logAuthRefusal(
     | "verify_failed"
     | "allowlist_unset"
     | "cn_mismatch"
-    | "mini_no_email"
     | "mini_secrets_unset"
     | "mini_session_invalid",
   path: string
 ): void {
   console.log(JSON.stringify({ event: "auth_refused", reason, path }));
+}
+
+function isMiniPath(path: string): boolean {
+  return path === "/mini" || path.startsWith("/mini/") || path === "/api/mini" || path.startsWith("/api/mini/");
+}
+
+/** Paths that must answer without a mini cookie, because they are how a client gets one (or
+ * says why it could not). Each does its own checking — see the comments at the call site. */
+const MINI_COOKIELESS_API = new Set(["/api/mini/session", "/api/mini/report"]);
+
+function guardMini(request: NextRequest, env: Record<string, string | undefined>, path: string): NextResponse {
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
+  const ownerId = env.TELEGRAM_OWNER_CHAT_ID?.trim();
+  // Fail closed: without the secrets nothing can be verified, so not even the shell loads.
+  if (!botToken || !ownerId) {
+    logAuthRefusal("mini_secrets_unset", path);
+    return unauthorized();
+  }
+  // /api/mini/session verifies Telegram's initData signature and the owner id itself before it
+  // mints the cookie; /api/mini/report only logs a fixed reason code. Neither reads any data.
+  if (MINI_COOKIELESS_API.has(path)) {
+    return NextResponse.next();
+  }
+  if (path === "/mini" && request.method === "GET") {
+    // Chicken-and-egg: the very first load inside Telegram has no mini cookie yet. Only the
+    // top-level entry DOCUMENT is exempt. The page it serves calls POST /api/mini/session
+    // client-side, then router.refresh()es to pick the cookie up. Every other /mini/* path, and
+    // any server-action POST back to "/mini" itself, falls through to the cookie check below.
+    //
+    // The exemption is not a hole: app/mini/page.tsx re-checks this very cookie with
+    // `verifyMiniSession` and renders only the shell — no query, no library data — when it is
+    // missing or invalid. Keep those two in step; loosening either one alone would let anyone
+    // with the URL read the whole library.
+    return NextResponse.next();
+  }
+  // Next server actions POST back to the current page path, so gating these prefixes covers
+  // page loads and writes alike, with no per-action checks needed.
+  if (!verifyMiniSession(request.cookies.get(MINI_COOKIE)?.value, { botToken, ownerId })) {
+    logAuthRefusal("mini_session_invalid", path);
+    return unauthorized();
+  }
+  return NextResponse.next();
 }
 
 export async function guardRequest(
@@ -36,13 +77,22 @@ export async function guardRequest(
     return NextResponse.next();
   }
 
+  const path = request.nextUrl.pathname;
+  // The Telegram Mini App never goes through Cloudflare Access (Access bypasses these paths at
+  // the edge, AJ-1723): an Access login inside Telegram's WebView redirects away and back, which
+  // drops the `#tgWebAppData` fragment the whole sign-in depends on. Its only credential is the
+  // mini session cookie minted from Telegram-signed initData, so it is checked on its own here
+  // and never combined with, or substituted for, an Access identity on any other path.
+  if (isMiniPath(path)) {
+    return guardMini(request, env, path);
+  }
+
   const aud = env.CF_ACCESS_AUD;
   const teamDomain = env.CF_ACCESS_TEAM_DOMAIN;
   if (!aud || !aud.trim() || !teamDomain || !teamDomain.trim()) {
     return unauthorized();
   }
 
-  const path = request.nextUrl.pathname;
   const isMcp = path === "/api/mcp";
 
   const token = request.headers.get("cf-access-jwt-assertion") ?? request.cookies.get("CF_Authorization")?.value;
@@ -65,50 +115,6 @@ export async function guardRequest(
       }
       if (identity.commonName !== expected) {
         logAuthRefusal("cn_mismatch", path);
-        return unauthorized();
-      }
-    } else if (path === "/api/mini/session" || path === "/mini" || path.startsWith("/mini/")) {
-      // The Mini App's Access session is always a human email session — a service token
-      // (common_name, no email) must not reach here even if it also holds a valid mini cookie.
-      // Human and machine identities must not cross, so this is checked before anything else.
-      if (!identity.email) {
-        logAuthRefusal("mini_no_email", path);
-        return unauthorized();
-      }
-      if (path === "/api/mini/session") {
-        // /api/mini/session is how a client GETS the mini session cookie — it must still pass
-        // Access (the check above), but it cannot require the very cookie it is about to issue.
-        return NextResponse.next();
-      }
-      // /mini is the Telegram Mini App surface. Next server actions POST back to the current
-      // page path, so gating this prefix covers page loads and writes alike, with no per-action
-      // checks needed.
-      const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
-      const ownerId = env.TELEGRAM_OWNER_CHAT_ID?.trim();
-      // Fail closed, exactly like /api/mcp: without the secrets we cannot verify anything, and
-      // the bot token is not yet configured for the web service in production. This still
-      // applies to the top-level GET exemption below — the feature being unconfigured is not a
-      // reason to let the shell load either.
-      if (!botToken || !ownerId) {
-        logAuthRefusal("mini_secrets_unset", path);
-        return unauthorized();
-      }
-      if (path === "/mini" && request.method === "GET") {
-        // Chicken-and-egg: the very first load inside Telegram has no mini cookie yet. Only the
-        // top-level entry DOCUMENT is exempt — a GET on exactly "/mini", still behind Access
-        // (checked above) and the secrets check above. The page it serves calls
-        // POST /api/mini/session client-side, then router.refresh()es to pick the cookie up.
-        // Every other /mini/* path, and any server-action POST back to "/mini" itself, falls
-        // through to the cookie check below like normal.
-        //
-        // The exemption is not a hole: app/mini/page.tsx re-checks this very cookie with
-        // `verifyMiniSession` and renders only the shell — no query, no library data — when it
-        // is missing or invalid. Keep those two in step; loosening either one alone would let an
-        // Access session with no Telegram read the whole library.
-        return NextResponse.next();
-      }
-      if (!verifyMiniSession(request.cookies.get(MINI_COOKIE)?.value, { botToken, ownerId })) {
-        logAuthRefusal("mini_session_invalid", path);
         return unauthorized();
       }
     } else if (!identity.email) {

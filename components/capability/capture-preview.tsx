@@ -71,11 +71,17 @@ function FullImage({ originalSrc, thumbSrc, purged, purgeDate, locale }: {
   );
 }
 
-export function CapturePreview({ capture, size = "thumb", locale = "zh" }: { capture: CapturePreviewData; size?: "thumb" | "full"; locale?: Locale }) {
+/** Where image bytes are fetched from. The desktop uses the Access-guarded `/api/objects`; the
+ * Mini App, which never carries an Access session (AJ-1723), uses its mini-cookie-guarded copy. */
+export type ObjectBase = "/api/objects" | "/api/mini/objects";
+
+export function CapturePreview({ capture, size = "thumb", locale = "zh", objectBase = "/api/objects" }: {
+  capture: CapturePreviewData; size?: "thumb" | "full"; locale?: Locale; objectBase?: ObjectBase;
+}) {
   const dict = getDict(locale).capturePreview;
   if (capture.kind === "image") {
-    const thumbSrc = capture.thumbKey ? `/api/objects/${capture.thumbKey}` : null;
-    const originalSrc = capture.objectKey ? `/api/objects/${capture.objectKey}` : null;
+    const thumbSrc = capture.thumbKey ? `${objectBase}/${capture.thumbKey}` : null;
+    const originalSrc = capture.objectKey ? `${objectBase}/${capture.objectKey}` : null;
     if (size === "thumb") {
       const src = thumbSrc ?? originalSrc;
       if (!src) return <span className="thumb">{dict.noImage}</span>;
@@ -116,12 +122,14 @@ export function CapturePreview({ capture, size = "thumb", locale = "zh" }: { cap
  * provenance artifact, not the headline, so it sits behind a `<details>` closed by default —
  * the library list row's own thumbnail (size="thumb") is untouched by this wrapper.
  */
-export function CollapsedCapturePreview({ capture, locale = "zh" }: { capture: CapturePreviewData; locale?: Locale }) {
+export function CollapsedCapturePreview({ capture, locale = "zh", objectBase = "/api/objects" }: {
+  capture: CapturePreviewData; locale?: Locale; objectBase?: ObjectBase;
+}) {
   const dict = getDict(locale).capturePreview;
   return (
     <details className="capture-collapse">
       <summary>{dict.originalLabel}</summary>
-      <CapturePreview capture={capture} size="full" locale={locale} />
+      <CapturePreview capture={capture} size="full" locale={locale} objectBase={objectBase} />
     </details>
   );
 }

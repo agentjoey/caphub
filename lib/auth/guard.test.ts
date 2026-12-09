@@ -171,124 +171,111 @@ describe("guardRequest", () => {
     });
   });
 
-  describe("/mini", () => {
-    const verify = () => vi.fn().mockResolvedValue({ email: "theagentjoey@gmail.com", commonName: "" });
+  // AJ-1723: the Mini App never goes through Cloudflare Access. Its only credential is the mini
+  // session cookie; Access tokens are neither required nor consulted on these paths.
+  describe("Mini App paths", () => {
+    const noVerify = () => vi.fn().mockRejectedValue(new Error("Access must not be consulted on mini paths"));
+    const miniCookie = (value = validMiniCookie()) => `${MINI_COOKIE}=${value}`;
 
-    it("lets a GET /mini page request through with no mini session cookie (entry document exemption)", async () => {
-      const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini" }),
-        MINI_ENV,
-        { verify: verify() }
-      );
+    it("lets the GET /mini entry document through with no Access token and no mini cookie", async () => {
+      const verify = noVerify();
+      const res = await guardRequest(request({ path: "/mini" }), MINI_ENV, { verify });
+      expect(res.status).not.toBe(401);
+      expect(verify).not.toHaveBeenCalled();
+    });
+
+    it("does not need the Access env at all on mini paths", async () => {
+      const { CF_ACCESS_AUD: _aud, CF_ACCESS_TEAM_DOMAIN: _team, ...noAccessEnv } = MINI_ENV;
+      const res = await guardRequest(request({ path: "/mini/library/x", cookie: miniCookie() }), noAccessEnv, { verify: noVerify() });
       expect(res.status).not.toBe(401);
     });
 
-    it("401s a POST to /mini with no mini session cookie (simulated server action on the entry route)", async () => {
-      const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini", method: "POST" }),
-        MINI_ENV,
-        { verify: verify() }
-      );
-      expect(res.status).toBe(401);
-    });
-
-    it("401s a GET /mini with no mini session cookie when the mini secrets are not configured", async () => {
-      const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini" }),
-        ENV,
-        { verify: verify() }
-      );
-      expect(res.status).toBe(401);
-    });
-
-    it("401s a /mini/library/x POST with no mini session cookie (simulated server action)", async () => {
-      const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini/library/x", method: "POST" }),
-        MINI_ENV,
-        { verify: verify() }
-      );
-      expect(res.status).toBe(401);
-    });
-
-    it("lets /api/mini/session through with no mini session cookie", async () => {
-      const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/api/mini/session", method: "POST" }),
-        MINI_ENV,
-        { verify: verify() }
-      );
+    it.each(["/api/mini/session", "/api/mini/report"])("lets POST %s through with no Access token and no mini cookie", async (path) => {
+      const res = await guardRequest(request({ path, method: "POST" }), MINI_ENV, { verify: noVerify() });
       expect(res.status).not.toBe(401);
     });
 
-    it("401s /mini whenever the bot token / owner id are not configured", async () => {
+    it("401s a POST to /mini with no mini cookie (simulated server action on the entry route)", async () => {
+      const res = await guardRequest(request({ path: "/mini", method: "POST" }), MINI_ENV, { verify: noVerify() });
+      expect(res.status).toBe(401);
+    });
+
+    it.each([
+      ["GET", "/mini/library/x"],
+      ["POST", "/mini/library/x"],
+      ["GET", "/mini/review"],
+      ["GET", "/api/mini/objects/captures/a.webp"],
+    ])("401s %s %s with no mini cookie, even with a valid Access identity", async (method, path) => {
+      const verify = vi.fn().mockResolvedValue({ email: "theagentjoey@gmail.com", commonName: "" });
       const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini", cookie: `${MINI_COOKIE}=${validMiniCookie()}` }),
-        ENV,
-        { verify: verify() }
+        request({ headers: { "cf-access-jwt-assertion": "t" }, path, method }),
+        MINI_ENV,
+        { verify }
       );
       expect(res.status).toBe(401);
     });
 
-    it("lets /mini through with a valid mini session cookie", async () => {
+    it.each(["/mini/library/x", "/mini/review", "/api/mini/objects/captures/a.webp"])(
+      "lets %s through on a valid mini cookie alone",
+      async (path) => {
+        const res = await guardRequest(request({ path, cookie: miniCookie() }), MINI_ENV, { verify: noVerify() });
+        expect(res.status).not.toBe(401);
+      }
+    );
+
+    it("401s a mini cookie minted for someone other than the owner", async () => {
       const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini", cookie: `${MINI_COOKIE}=${validMiniCookie()}` }),
+        request({ path: "/mini/library/x", cookie: miniCookie(issueMiniSession("12345", { botToken: BOT_TOKEN })) }),
         MINI_ENV,
-        { verify: verify() }
+        { verify: noVerify() }
       );
-      expect(res.status).not.toBe(401);
+      expect(res.status).toBe(401);
     });
+
+    it("401s a forged mini cookie", async () => {
+      const res = await guardRequest(
+        request({ path: "/mini/library/x", cookie: miniCookie(issueMiniSession(OWNER_ID, { botToken: "999:other" })) }),
+        MINI_ENV,
+        { verify: noVerify() }
+      );
+      expect(res.status).toBe(401);
+    });
+
+    it.each(["/mini", "/api/mini/session", "/api/mini/report", "/mini/library/x"])(
+      "401s %s whenever the bot token / owner id are not configured",
+      async (path) => {
+        const res = await guardRequest(request({ path, cookie: miniCookie() }), ENV, { verify: noVerify() });
+        expect(res.status).toBe(401);
+      }
+    );
+
+    it.each(["/api/objects/captures/a.webp", "/library", "/api/captures"])(
+      "a valid mini cookie does not open %s without Access",
+      async (path) => {
+        const res = await guardRequest(request({ path, cookie: miniCookie() }), MINI_ENV);
+        expect(res.status).toBe(401);
+      }
+    );
 
     it("still 401s /api/mcp when the request carries a valid mini session cookie (no identity crossover)", async () => {
       const res = await guardRequest(
-        mcp({ "cf-access-jwt-assertion": "t", cookie: `${MINI_COOKIE}=${validMiniCookie()}` }),
+        mcp({ "cf-access-jwt-assertion": "t", cookie: miniCookie() }),
         { ...MINI_ENV, ...MCP_ENV },
         { verify: vi.fn().mockResolvedValue({ email: "", commonName: "someone-elses-token" }) }
       );
       expect(res.status).toBe(401);
     });
 
-    it("401s a service-token identity (no email) holding a valid mini cookie on /mini", async () => {
-      const verify = vi.fn().mockResolvedValue({ email: "", commonName: "caphub-agent" });
-      const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini", cookie: `${MINI_COOKIE}=${validMiniCookie()}` }),
-        MINI_ENV,
-        { verify }
-      );
+    it("does not treat look-alike paths as mini paths", async () => {
+      const res = await guardRequest(request({ path: "/minimal", cookie: miniCookie() }), MINI_ENV);
       expect(res.status).toBe(401);
     });
 
-    it("401s a service-token identity (no email) POSTing /api/mini/session", async () => {
-      const verify = vi.fn().mockResolvedValue({ email: "", commonName: "caphub-agent" });
-      const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/api/mini/session", method: "POST" }),
-        MINI_ENV,
-        { verify }
-      );
-      expect(res.status).toBe(401);
-    });
-
-    it("logs mini-specific reason codes instead of the MCP ones", async () => {
+    it("logs mini-specific reason codes", async () => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
-
-      await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini", cookie: `${MINI_COOKIE}=${validMiniCookie()}` }),
-        MINI_ENV,
-        { verify: vi.fn().mockResolvedValue({ email: "", commonName: "caphub-agent" }) }
-      );
-      await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini" }),
-        ENV,
-        { verify: vi.fn().mockResolvedValue({ email: "theagentjoey@gmail.com", commonName: "" }) }
-      );
-      await guardRequest(
-        // A subpath, not the exempt top-level "/mini" GET, so this still exercises the
-        // mini_session_invalid branch (no cookie was attached here).
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path: "/mini/library/x" }),
-        MINI_ENV,
-        { verify: vi.fn().mockResolvedValue({ email: "theagentjoey@gmail.com", commonName: "" }) }
-      );
-
+      await guardRequest(request({ path: "/mini" }), ENV);
+      await guardRequest(request({ path: "/mini/library/x" }), MINI_ENV);
       const logged = log.mock.calls.map((c) => c[0]).join("\n");
-      expect(logged).toContain('"reason":"mini_no_email"');
       expect(logged).toContain('"reason":"mini_secrets_unset"');
       expect(logged).toContain('"reason":"mini_session_invalid"');
       log.mockRestore();

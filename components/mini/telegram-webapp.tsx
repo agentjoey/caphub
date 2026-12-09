@@ -12,6 +12,23 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { getDict, type Locale } from "../../lib/i18n";
+import type { MiniClientFailureReason } from "../../lib/telegram/mini-report";
+
+/** How long the Mini App waits for the Telegram bridge before it calls the sign-in failed. The
+ * SDK is loaded before hydration (`beforeInteractive`), so in Telegram it is normally there on the
+ * first effect; the grace only covers the `subscribeToBridge` late-load path. */
+export const BRIDGE_GRACE_MS = 3000;
+
+/** Tells the server why sign-in could not even be attempted or did not succeed — a reason code
+ * only, never initData. Best effort: a failure to report must not change what the owner sees. */
+function reportFailure(reason: MiniClientFailureReason): void {
+  fetch("/api/mini/report", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+    keepalive: true,
+  }).catch(() => {});
+}
 
 /** The one URL that turns `window.Telegram.WebApp` into something other than `undefined`.
  * `app/mini/layout.tsx` loads it (`beforeInteractive`) and `subscribeToBridge` below waits on
@@ -167,6 +184,33 @@ export function TelegramProvider({ children, locale = "zh" }: { children: ReactN
     document.documentElement.dataset.theme = webApp.colorScheme;
   }, [colorScheme]);
 
+  // A sign-in that cannot even start must say so, not leave the "signing in…" shell up forever:
+  // that silent hang is exactly what an Access redirect that dropped `#tgWebAppData` looked like
+  // (AJ-1723). Each failure is shown once and reported once per mount.
+  const failureReported = useRef(false);
+  const reportOnce = useCallback((reason: MiniClientFailureReason) => {
+    if (failureReported.current) return;
+    failureReported.current = true;
+    reportFailure(reason);
+  }, []);
+  const fail = useCallback((reason: MiniClientFailureReason) => {
+    setSessionFailed(true);
+    reportOnce(reason);
+  }, [reportOnce]);
+  // Empty initData is known at render time once the bridge is up, so it is derived rather than
+  // stored; the effect below only reports it.
+  const initDataMissing = ready && !getTelegramWebApp()?.initData;
+
+  // No Telegram bridge at all (a plain browser tab, or the SDK failed to load): give the late-load
+  // path a short grace, then fail visibly.
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => {
+      if (getTelegramWebApp() === null) fail("no_bridge");
+    }, BRIDGE_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [ready, fail]);
+
   // One-time setup once Telegram is confirmed present: acknowledge readiness, expand to full
   // height, and exchange initData for the mini session cookie.
   useEffect(() => {
@@ -177,29 +221,36 @@ export function TelegramProvider({ children, locale = "zh" }: { children: ReactN
     webApp.ready();
     webApp.expand();
 
-    if (!sessionRequested.current && webApp.initData) {
-      sessionRequested.current = true;
-      // Never log or forward initData anywhere else — this is its only destination.
-      fetch("/api/mini/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData: webApp.initData }),
-      })
-        .then((res) => {
-          if (res.ok) {
-            setSessionFailed(false);
-            router.refresh();
-            return;
-          }
-          setSessionFailed(true);
-        })
-        .catch(() => {
-          // Never surfaces *why* (the endpoint deliberately does not say either) — just that the
-          // Mini App has no session, which is the one thing the owner can act on by reopening it.
-          setSessionFailed(true);
-        });
+    if (sessionRequested.current) return;
+    sessionRequested.current = true;
+    // Telegram hands initData over in the URL fragment; anything that navigates away and back
+    // before this page loads (an Access login did, before AJ-1723) leaves it empty, and there is
+    // no API to ask Telegram for it again — only reopening the Mini App gets a fresh one.
+    if (!webApp.initData) {
+      reportOnce("no_init_data");
+      return;
     }
-  }, [ready, router]);
+    // Never log or forward initData anywhere else — this is its only destination.
+    fetch("/api/mini/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: webApp.initData }),
+    })
+      .then((res) => {
+        if (res.ok) {
+          setSessionFailed(false);
+          router.refresh();
+          return;
+        }
+        // The server already logged which check failed; the client only adds that it saw it.
+        fail("request_failed");
+      })
+      .catch(() => {
+        // Never surfaces *why* (the endpoint deliberately does not say either) — just that the
+        // Mini App has no session, which is the one thing the owner can act on by reopening it.
+        fail("network");
+      });
+  }, [ready, router, fail, reportOnce]);
 
   const haptic = useCallback((kind: "impact" | "success" | "warning") => {
     const webApp = getTelegramWebApp();
@@ -210,7 +261,7 @@ export function TelegramProvider({ children, locale = "zh" }: { children: ReactN
 
   return (
     <TelegramContext.Provider value={{ ready, colorScheme, haptic }}>
-      {sessionFailed && <p className="inline-error mini-session-error" role="alert">{dict.mini.sessionFailed}</p>}
+      {(sessionFailed || initDataMissing) && <p className="inline-error mini-session-error" role="alert">{dict.mini.sessionFailed}</p>}
       {children}
     </TelegramContext.Provider>
   );
