@@ -1,5 +1,10 @@
 # AJ-301 verification — Telegram Mini App
 
+> **Superseded in part by AJ-1723 (2026-12-10):** Cloudflare Access no longer fronts `/mini`,
+> `/mini/*` or `/api/mini/*`; the Mini App signs in with Telegram initData alone, and `/mini`
+> sends `frame-ancestors 'self' https://web.telegram.org`. Statements below about Access in front
+> of the Mini App describe the AJ-301 design, not the current one. See `docs/deploy.md`.
+
 **Status: NOT YET PERFORMED.** This document is a template. Task 5 Step 4 (deploy + real-device
 walkthrough) needs a Human Owner to paste `TELEGRAM_BOT_TOKEN` into Railway's `web` service and to
 adjust the Cloudflare Access email-code session duration, then to walk the flow on an iPhone. None
@@ -63,8 +68,8 @@ Actions request. Aborting the action." and throws `Invalid Server Actions reques
 `node_modules/next/dist/docs/01-app/02-guides/data-security.md` — "Server Actions in Next.js also
 compare the Origin header to the Host header (or `X-Forwarded-Host`). If these don't match, the
 request will be aborted." `next.config.ts` sets no `allowedOrigins`, so only this host's own
-Origin passes. Cloudflare Access and the guard's human-email requirement remain in front of every
-`/mini` request on top of that.
+Origin passes. (At AJ-301 time Cloudflare Access and a human-email requirement also fronted
+`/mini`; AJ-1723 removed both and added the `frame-ancestors` header instead.)
 
 ## Step 4: deploy (Human Owner — not yet done)
 
@@ -79,8 +84,8 @@ Origin passes. Cloudflare Access and the guard's human-email requirement remain 
 
 | # | Check | Result | Notes |
 |---|---|---|---|
-| 1 | Menu button opens `/mini` | ☐ | First open should prompt a Cloudflare Access email code |
-| 2 | After the Access code, the capability list is visible | ☐ | |
+| 1 | Menu button opens `/mini` | ☐ | No Cloudflare Access code since AJ-1723: signs in with Telegram alone |
+| 2 | After sign-in, the capability list is visible | ☐ | |
 | 3 | Searching a Chinese keyword returns matching cards | ☐ | |
 | 4 | Filter chips narrow the list | ☐ | |
 | 5 | A card's "🔗 去 web" button opens that card's detail directly in the Mini App | ☐ | |
@@ -90,7 +95,7 @@ Origin passes. Cloudflare Access and the guard's human-email requirement remain 
 | 9 | ...and the list is back in its previous filter/search state, not reset | ☐ | |
 | 10 | Toggling the phone's light/dark mode is reflected live in the Mini App | ☐ | |
 | 11 | No Caphub desktop header/nav is visible anywhere in the Mini App | ☐ | |
-| 12 | Opening `/mini` in a plain browser (Access session, no Telegram) shows only the shell — no cards, no search | ☐ | |
+| 12 | Opening `/mini` in a plain browser (no Telegram) shows only the shell — no cards, no search | ☐ | |
 | 13 | A card's "🔗 去 web" button works on Telegram Desktop too (cross-site iframe, `SameSite=None`) | ☐ | |
 
 ## Screenshots (real device only — `scripts/shot.mjs` cannot reach a Telegram WebView)

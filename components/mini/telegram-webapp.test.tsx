@@ -12,6 +12,10 @@ vi.mock("next/navigation", () => ({
 // Imported after the mock above so TelegramProvider picks up the mocked useRouter.
 const { TelegramProvider, useTelegram, BRIDGE_GRACE_MS } = await import("./telegram-webapp");
 
+function sessionPosts(): number {
+  return vi.mocked(fetch).mock.calls.filter(([url, init]) => url === "/api/mini/session" && (init as RequestInit)?.method === "POST").length;
+}
+
 function reportedReasons(): string[] {
   return vi.mocked(fetch).mock.calls
     .filter(([url]) => url === "/api/mini/report")
@@ -91,10 +95,10 @@ describe("TelegramProvider", () => {
     render(<p>hi</p>, { wrapper: withFakeTelegram(wa) });
 
     await act(async () => {
-      await Promise.resolve();
+      for (let i = 0; i < 4; i++) await Promise.resolve();
     });
 
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sessionPosts()).toBe(1);
     expect(fetch).toHaveBeenCalledWith(
       "/api/mini/session",
       expect.objectContaining({
@@ -167,13 +171,13 @@ describe("TelegramProvider", () => {
     await act(async () => {
       window.Telegram = { WebApp: wa };
       window.dispatchEvent(new Event("load"));
-      await Promise.resolve();
+      for (let i = 0; i < 4; i++) await Promise.resolve();
     });
 
     expect(screen.getByText("ready:true")).not.toBeNull();
     expect(wa.ready).toHaveBeenCalledTimes(1);
     expect(wa.expand).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sessionPosts()).toBe(1);
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -267,6 +271,22 @@ describe("TelegramProvider", () => {
     });
     expect(screen.getByRole("alert")).not.toBeNull();
     expect(reportedReasons()).toEqual(["network"]);
+  });
+
+  it("reports cookie_rejected and does not refresh when the cookie did not stick", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) =>
+        Promise.resolve(url === "/api/mini/session" && init?.method === "GET" ? { ok: false, status: 401 } : { ok: true })
+      )
+    );
+    render(<p>hi</p>, { wrapper: withFakeTelegram(fakeWebApp()) });
+    await act(async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    });
+    expect(screen.getByRole("alert")).not.toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(reportedReasons()).toEqual(["cookie_rejected"]);
   });
 
   it("never sends initData to the report endpoint", async () => {

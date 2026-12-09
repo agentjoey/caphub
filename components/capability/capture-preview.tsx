@@ -36,7 +36,7 @@ function TileImage({ src, className, alt, fallback }: { src: string; className: 
     if (img && img.complete && img.naturalWidth === 0) setFailed(true);
   }, []);
   if (failed) return <span className={className}>{fallback}</span>;
-  // eslint-disable-next-line @next/next/no-img-element -- images are served by the access-guarded /api/objects proxy
+  // eslint-disable-next-line @next/next/no-img-element -- images are served by the guarded object proxy (objectBase)
   return <img ref={ref} className={className} src={src} loading="lazy" alt={alt} onError={() => setFailed(true)} />;
 }
 
@@ -59,14 +59,14 @@ function FullImage({ originalSrc, thumbSrc, purged, purgeDate, locale }: {
     if (!thumbSrc) return <span className="capture-full">{dict.noImage}</span>;
     return (
       <div>
-        {/* eslint-disable-next-line @next/next/no-img-element -- images are served by the access-guarded /api/objects proxy */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- images are served by the guarded object proxy (objectBase) */}
         <img className="capture-full" src={thumbSrc} loading="lazy" alt={dict.thumbAlt} />
         {purged && purgeDate && <p className="notice">{format(dict.purgeNote, { date: formatDateTime(purgeDate, locale) })}</p>}
       </div>
     );
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- images are served by the access-guarded /api/objects proxy
+    // eslint-disable-next-line @next/next/no-img-element -- images are served by the guarded object proxy (objectBase)
     <img ref={originalRef} className="capture-full" src={originalSrc} loading="lazy" alt={dict.fullAlt} onError={() => setClientFailed(true)} />
   );
 }

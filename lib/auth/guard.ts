@@ -62,11 +62,26 @@ function guardMini(request: NextRequest, env: Record<string, string | undefined>
   // Next server actions POST back to the current page path, so gating these prefixes covers
   // page loads and writes alike, with no per-action checks needed.
   if (!verifyMiniSession(request.cookies.get(MINI_COOKIE)?.value, { botToken, ownerId })) {
+    // A chat card's "去 web" button opens /mini/library/<id> straight away, often with no cookie
+    // yet (first open, or the 12h session ran out). A bare 401 there loads no shell, so nothing
+    // ever exchanges initData. Instead a GET gets the /mini shell under its own URL — the URL and
+    // its `#tgWebAppData` fragment stay put, the shell signs in and router.refresh()es into the
+    // real page. Same no-data guarantee as the GET /mini exemption above: the /mini page renders
+    // nothing without a valid cookie.
+    //
+    // This cannot be narrowed to document loads: Next strips the RSC headers and the `_rsc`
+    // query off the request before the proxy runs (next/dist/server/web/adapter.js), so an RSC
+    // fetch looks the same here. That is harmless — it just receives the shell's tree. Server
+    // actions (POST) and /api/mini/* still get the 401.
+    if (path.startsWith("/mini/") && request.method === "GET") {
+      return NextResponse.rewrite(new URL("/mini", request.url));
+    }
     logAuthRefusal("mini_session_invalid", path);
     return unauthorized();
   }
   return NextResponse.next();
 }
+
 
 export async function guardRequest(
   request: NextRequest,

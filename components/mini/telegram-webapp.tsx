@@ -236,14 +236,21 @@ export function TelegramProvider({ children, locale = "zh" }: { children: ReactN
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ initData: webApp.initData }),
     })
-      .then((res) => {
-        if (res.ok) {
-          setSessionFailed(false);
-          router.refresh();
+      .then(async (res) => {
+        if (!res.ok) {
+          // The server already logged which check failed; the client only adds that it saw it.
+          fail("request_failed");
           return;
         }
-        // The server already logged which check failed; the client only adds that it saw it.
-        fail("request_failed");
+        // A WebView or the web.telegram.org iframe may refuse the SameSite=None cookie; refreshing
+        // then would only re-render the signing-in shell, forever. Confirm it stuck first.
+        const check = await fetch("/api/mini/session", { method: "GET", cache: "no-store" });
+        if (!check.ok) {
+          fail("cookie_rejected");
+          return;
+        }
+        setSessionFailed(false);
+        router.refresh();
       })
       .catch(() => {
         // Never surfaces *why* (the endpoint deliberately does not say either) — just that the

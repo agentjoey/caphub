@@ -201,18 +201,33 @@ describe("guardRequest", () => {
     });
 
     it.each([
-      ["GET", "/mini/library/x"],
-      ["POST", "/mini/library/x"],
-      ["GET", "/mini/review"],
-      ["GET", "/api/mini/objects/captures/a.webp"],
-    ])("401s %s %s with no mini cookie, even with a valid Access identity", async (method, path) => {
+      ["POST", "/mini/library/x", {}],
+      ["POST", "/mini/review", { "next-action": "abc" }],
+      ["HEAD", "/mini/review", {}],
+      ["GET", "/api/mini/objects/captures/a.webp", {}],
+      ["GET", "/api/mini", {}],
+    ])("401s %s %s with no mini cookie, even with a valid Access identity", async (method, path, extra) => {
       const verify = vi.fn().mockResolvedValue({ email: "theagentjoey@gmail.com", commonName: "" });
       const res = await guardRequest(
-        request({ headers: { "cf-access-jwt-assertion": "t" }, path, method }),
+        request({ headers: { "cf-access-jwt-assertion": "t", ...extra }, path, method }),
         MINI_ENV,
         { verify }
       );
       expect(res.status).toBe(401);
+    });
+
+    // "去 web" chat buttons open /mini/* pages directly; with no cookie the document must still
+    // load the signing-in shell (rewritten to /mini, URL unchanged) rather than a bare 401.
+    it.each(["/mini/library/x", "/mini/review", "/mini/", "/mini/library/x?q=1"])("rewrites a cookieless page load of %s to the /mini shell", async (path) => {
+      const res = await guardRequest(request({ path }), MINI_ENV, { verify: noVerify() });
+      expect(res.status).not.toBe(401);
+      expect(res.headers.get("x-middleware-rewrite")).toBe("http://localhost/mini");
+    });
+
+    it("passes an RSC request to /mini through to the page, which re-checks the cookie itself", async () => {
+      const res = await guardRequest(request({ path: "/mini", headers: { rsc: "1" } }), MINI_ENV, { verify: noVerify() });
+      expect(res.status).not.toBe(401);
+      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
     });
 
     it.each(["/mini/library/x", "/mini/review", "/api/mini/objects/captures/a.webp"])(
@@ -225,7 +240,7 @@ describe("guardRequest", () => {
 
     it("401s a mini cookie minted for someone other than the owner", async () => {
       const res = await guardRequest(
-        request({ path: "/mini/library/x", cookie: miniCookie(issueMiniSession("12345", { botToken: BOT_TOKEN })) }),
+        request({ path: "/mini/library/x", method: "POST", cookie: miniCookie(issueMiniSession("12345", { botToken: BOT_TOKEN })) }),
         MINI_ENV,
         { verify: noVerify() }
       );
@@ -234,7 +249,7 @@ describe("guardRequest", () => {
 
     it("401s a forged mini cookie", async () => {
       const res = await guardRequest(
-        request({ path: "/mini/library/x", cookie: miniCookie(issueMiniSession(OWNER_ID, { botToken: "999:other" })) }),
+        request({ path: "/mini/library/x", method: "POST", cookie: miniCookie(issueMiniSession(OWNER_ID, { botToken: "999:other" })) }),
         MINI_ENV,
         { verify: noVerify() }
       );
@@ -266,6 +281,15 @@ describe("guardRequest", () => {
       expect(res.status).toBe(401);
     });
 
+    it("serves only the shell (never the page) for a GET with a non-owner cookie", async () => {
+      const res = await guardRequest(
+        request({ path: "/mini/library/x", cookie: miniCookie(issueMiniSession("12345", { botToken: BOT_TOKEN })) }),
+        MINI_ENV,
+        { verify: noVerify() }
+      );
+      expect(res.headers.get("x-middleware-rewrite")).toBe("http://localhost/mini");
+    });
+
     it("does not treat look-alike paths as mini paths", async () => {
       const res = await guardRequest(request({ path: "/minimal", cookie: miniCookie() }), MINI_ENV);
       expect(res.status).toBe(401);
@@ -274,7 +298,7 @@ describe("guardRequest", () => {
     it("logs mini-specific reason codes", async () => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       await guardRequest(request({ path: "/mini" }), ENV);
-      await guardRequest(request({ path: "/mini/library/x" }), MINI_ENV);
+      await guardRequest(request({ path: "/mini/library/x", method: "POST" }), MINI_ENV);
       const logged = log.mock.calls.map((c) => c[0]).join("\n");
       expect(logged).toContain('"reason":"mini_secrets_unset"');
       expect(logged).toContain('"reason":"mini_session_invalid"');

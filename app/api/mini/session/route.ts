@@ -1,5 +1,5 @@
 import { verifyInitData } from "../../../../lib/telegram/init-data";
-import { issueMiniSession, MINI_COOKIE } from "../../../../lib/telegram/mini-session";
+import { issueMiniSession, MINI_COOKIE, verifyMiniSession } from "../../../../lib/telegram/mini-session";
 import { getRuntime } from "../../../../lib/runtime";
 
 type RefusalReason = "config_missing" | "invalid_body" | "malformed" | "bad_hash" | "stale" | "not_owner";
@@ -77,4 +77,28 @@ export async function POST(request: Request): Promise<Response> {
     `${MINI_COOKIE}=${cookieValue}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=43200`
   );
   return response;
+}
+
+/**
+ * `GET /api/mini/session` — does this browser actually hold a valid mini cookie? The client asks
+ * right after a successful POST: a WebView or iframe that refuses the third-party SameSite=None
+ * cookie would otherwise refresh back into the signing-in shell forever. Answers 204 or 401 and
+ * nothing else; it reveals nothing beyond what the caller's own cookie already says.
+ */
+export async function GET(request: Request): Promise<Response> {
+  const { config } = getRuntime();
+  const botToken = config.telegram.botToken?.trim();
+  const ownerId = config.telegram.ownerChatId?.trim();
+  const cookie = readCookie(request.headers.get("cookie"), MINI_COOKIE);
+  const ok = Boolean(botToken && ownerId) && verifyMiniSession(cookie, { botToken: botToken ?? "", ownerId: ownerId ?? "" });
+  return new Response(null, { status: ok ? 204 : 401, headers: { "Cache-Control": "no-store" } });
+}
+
+function readCookie(header: string | null, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq !== -1 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return undefined;
 }

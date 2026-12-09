@@ -9,7 +9,8 @@ vi.mock("../../../../lib/runtime", () => ({
   getRuntime: () => ({ config: { telegram: { enabled: true, botToken: BOT_TOKEN, ownerChatId: OWNER_ID } } })
 }));
 
-const { POST } = await import("./route");
+const { POST, GET } = await import("./route");
+const { issueMiniSession } = await import("../../../../lib/telegram/mini-session");
 
 function signedInitData(): string {
   const fields: Record<string, string> = {
@@ -59,5 +60,25 @@ describe("POST /api/mini/session", () => {
     expect(res.status).toBe(401);
     expect(res.headers.get("Set-Cookie")).toBeNull();
     expect(await res.json()).toEqual({ error: "unauthorized" });
+  });
+});
+
+describe("GET /api/mini/session", () => {
+  const get = (cookie?: string) =>
+    GET(new Request("https://caphub.example/api/mini/session", { headers: cookie ? { cookie } : {} }));
+
+  it("answers 204 for a valid owner cookie", async () => {
+    const res = await get(`a=b; ${MINI_COOKIE}=${issueMiniSession(OWNER_ID, { botToken: BOT_TOKEN })}`);
+    expect(res.status).toBe(204);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("answers 401 with no cookie", async () => {
+    expect((await get()).status).toBe(401);
+  });
+
+  it("answers 401 for a cookie minted for someone else or with another token", async () => {
+    expect((await get(`${MINI_COOKIE}=${issueMiniSession("12345", { botToken: BOT_TOKEN })}`)).status).toBe(401);
+    expect((await get(`${MINI_COOKIE}=${issueMiniSession(OWNER_ID, { botToken: "1:other" })}`)).status).toBe(401);
   });
 });
