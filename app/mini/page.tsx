@@ -25,9 +25,9 @@ const LIST_ROW_TAGS = 3;
  * `GET /mini` is the one route `lib/auth/guard.ts` lets through without a mini-session cookie —
  * it has to, or the shell that exchanges `initData` for that cookie could never load. So the
  * exemption is paid for here instead: the page verifies the cookie itself and, without a valid
- * one, renders the shell and nothing else. That is what keeps a Cloudflare Access session alone
- * (no Telegram) from reading the library, paging it via `?page=N`, or spending the Gemini
- * embedding key via `?q=…`. The check must stay `verifyMiniSession` — the same function the
+ * one, renders the shell and nothing else. That is what keeps anyone with the URL (no Telegram
+ * session; Cloudflare Access does not front /mini, AJ-1723) from reading the library, paging it
+ * via `?page=N`, or spending the Gemini embedding key via `?q=…`. The check must stay `verifyMiniSession` — the same function the
  * guard uses — so the two can never drift apart into two different notions of "signed in".
  */
 async function hasMiniSession(telegram: { botToken?: string; ownerChatId?: string }): Promise<boolean> {

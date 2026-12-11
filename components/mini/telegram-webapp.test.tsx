@@ -10,7 +10,17 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Imported after the mock above so TelegramProvider picks up the mocked useRouter.
-const { TelegramProvider, useTelegram } = await import("./telegram-webapp");
+const { TelegramProvider, useTelegram, BRIDGE_GRACE_MS } = await import("./telegram-webapp");
+
+function sessionPosts(): number {
+  return vi.mocked(fetch).mock.calls.filter(([url, init]) => url === "/api/mini/session" && (init as RequestInit)?.method === "POST").length;
+}
+
+function reportedReasons(): string[] {
+  return vi.mocked(fetch).mock.calls
+    .filter(([url]) => url === "/api/mini/report")
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)).reason);
+}
 
 function fakeWebApp(): TelegramWebApp & { _fire: (event: string) => void } {
   const handlers: Record<string, () => void> = {};
@@ -85,10 +95,10 @@ describe("TelegramProvider", () => {
     render(<p>hi</p>, { wrapper: withFakeTelegram(wa) });
 
     await act(async () => {
-      await Promise.resolve();
+      for (let i = 0; i < 4; i++) await Promise.resolve();
     });
 
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sessionPosts()).toBe(1);
     expect(fetch).toHaveBeenCalledWith(
       "/api/mini/session",
       expect.objectContaining({
@@ -161,13 +171,13 @@ describe("TelegramProvider", () => {
     await act(async () => {
       window.Telegram = { WebApp: wa };
       window.dispatchEvent(new Event("load"));
-      await Promise.resolve();
+      for (let i = 0; i < 4; i++) await Promise.resolve();
     });
 
     expect(screen.getByText("ready:true")).not.toBeNull();
     expect(wa.ready).toHaveBeenCalledTimes(1);
     expect(wa.expand).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sessionPosts()).toBe(1);
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -182,6 +192,114 @@ describe("TelegramProvider", () => {
 
     expect(screen.getByRole("alert").textContent).toContain("Telegram");
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  // AJ-1723: an Access login redirect dropped `#tgWebAppData`, initData came back empty, and the
+  // provider silently never posted — the shell sat on "signing in…" forever.
+  it("fails visibly and reports no_init_data when Telegram hands over no initData", async () => {
+    const wa = fakeWebApp();
+    wa.initData = "";
+    render(<p>hi</p>, { wrapper: withFakeTelegram(wa) });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alert")).not.toBeNull();
+    expect(fetch).not.toHaveBeenCalledWith("/api/mini/session", expect.anything());
+    expect(reportedReasons()).toEqual(["no_init_data"]);
+  });
+
+  it("fails visibly and reports no_bridge when Telegram never appears", async () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <TelegramProvider>
+          <p>hi</p>
+        </TelegramProvider>
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(BRIDGE_GRACE_MS);
+      });
+      expect(screen.getByRole("alert")).not.toBeNull();
+      expect(reportedReasons()).toEqual(["no_bridge"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not report no_bridge when the bridge arrives within the grace period", async () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <TelegramProvider>
+          <p>hi</p>
+        </TelegramProvider>
+      );
+      await act(async () => {
+        window.Telegram = { WebApp: fakeWebApp() };
+        window.dispatchEvent(new Event("load"));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(BRIDGE_GRACE_MS);
+      });
+      expect(reportedReasons()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports request_failed when the session exchange is refused", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+    render(<p>hi</p>, { wrapper: withFakeTelegram(fakeWebApp()) });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(reportedReasons()).toEqual(["request_failed"]);
+  });
+
+  it("reports network when the session exchange cannot reach the server", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => (url === "/api/mini/session" ? Promise.reject(new Error("offline")) : Promise.resolve({ ok: true })))
+    );
+    render(<p>hi</p>, { wrapper: withFakeTelegram(fakeWebApp()) });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("alert")).not.toBeNull();
+    expect(reportedReasons()).toEqual(["network"]);
+  });
+
+  it("reports cookie_rejected and does not refresh when the cookie did not stick", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) =>
+        Promise.resolve(url === "/api/mini/session" && init?.method === "GET" ? { ok: false, status: 401 } : { ok: true })
+      )
+    );
+    render(<p>hi</p>, { wrapper: withFakeTelegram(fakeWebApp()) });
+    await act(async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    });
+    expect(screen.getByRole("alert")).not.toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(reportedReasons()).toEqual(["cookie_rejected"]);
+  });
+
+  it("never sends initData to the report endpoint", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+    render(<p>hi</p>, { wrapper: withFakeTelegram(fakeWebApp()) });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const reportBodies = vi.mocked(fetch).mock.calls
+      .filter(([url]) => url === "/api/mini/report")
+      .map(([, init]) => String((init as RequestInit).body));
+    expect(reportBodies.length).toBe(1);
+    expect(reportBodies.join("")).not.toContain("stub");
   });
 
   it("exposes ready/colorScheme/haptic via useTelegram", () => {

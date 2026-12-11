@@ -49,7 +49,7 @@ export default async function MiniReviewPage({
               if (!detail) return null;
               return (
                 <div key={row.id} id={row.id} className="review-item">
-                  <CardSummary row={row} locale={locale} />
+                  <CardSummary row={row} locale={locale} objectBase="/api/mini/objects" />
                   <AnalysisDetails detail={detail} locale={locale} />
                   <MiniActions
                     id={row.id}

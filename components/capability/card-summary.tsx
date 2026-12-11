@@ -2,7 +2,7 @@ import type { CapabilityRow } from "../../lib/library/queries";
 import { typeLabel, usageLabel, verdictLabel } from "../../lib/library/labels";
 import { format, getDict, type Locale } from "../../lib/i18n";
 import { captureTextExcerpt } from "../../lib/text/excerpt";
-import { CapturePreview } from "./capture-preview";
+import { CapturePreview, type ObjectBase } from "./capture-preview";
 import { PromptNotice } from "./prompt-notice";
 import { SummaryBody } from "./summary-points";
 import { TagList } from "./tag-list";
@@ -14,7 +14,9 @@ import { VerdictBadge } from "./verdict-badge";
  * suggested verdict, any prompt warning and the summary lead stay open; the structured points,
  * value signals, the original text/link and tags fold into "完整摘要".
  */
-export function CardSummary({ row, locale = "zh" }: { row: CapabilityRow; locale?: Locale }) {
+export function CardSummary({ row, locale = "zh", objectBase = "/api/objects" }: {
+  row: CapabilityRow; locale?: Locale; objectBase?: ObjectBase;
+}) {
   const dict = getDict(locale).cardSummary;
   const points = row.summaryPoints ?? [];
   const captureText = row.capture.kind === "text" && row.capture.text ? row.capture.text : null;
@@ -22,7 +24,7 @@ export function CardSummary({ row, locale = "zh" }: { row: CapabilityRow; locale
   const hasMore = points.length > 0 || row.signals.length > 0 || row.tags.length > 0 || captureText !== null || captureUrl !== null;
   return (
     <article className="panel review-card">
-      <CapturePreview capture={row.capture} size="thumb" locale={locale} />
+      <CapturePreview capture={row.capture} size="thumb" locale={locale} objectBase={objectBase} />
       <div>
         <h2 className="card-title">{row.title}</h2>
         <p className="card-badges">

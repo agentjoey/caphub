@@ -132,4 +132,10 @@ describe("CollapsedCapturePreview", () => {
     expect(screen.getByRole("img").getAttribute("src")).toBe(`/api/objects/${baseImage.thumbKey}`);
     expect(screen.getByText(`原图已于 ${formatDateTime("2026-09-20T08:00:00.000Z")} 清除，仅保留缩略图`)).toBeTruthy();
   });
+
+  it("serves images through the Mini App's own proxy when given objectBase=/api/mini/objects", () => {
+    const { container } = render(<CollapsedCapturePreview capture={baseImage} objectBase="/api/mini/objects" />);
+    const srcs = Array.from(container.querySelectorAll("img")).map((img) => img.getAttribute("src"));
+    expect(srcs).toEqual([`/api/mini/objects/${baseImage.objectKey}`]);
+  });
 });

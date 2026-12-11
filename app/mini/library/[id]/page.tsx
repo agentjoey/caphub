@@ -173,6 +173,7 @@ export default async function MiniDetailPage({ params }: { params: Promise<{ id:
       <CollapsedCapturePreview
         capture={{ ...detail.capture, retentionEligibleAt: detail.retentionEligibleAt, retentionPurgedAt: detail.retentionPurgedAt }}
         locale={locale}
+        objectBase="/api/mini/objects"
       />
       <AnalysisDetails detail={detail} locale={locale} />
     </div>
