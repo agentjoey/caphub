@@ -6,3 +6,6 @@ node_modules
 coverage
 next-env.d.ts
 *.tsbuildinfo
+
+# Linear 项目导出（仅本地留档）
+docs/linear-export/
