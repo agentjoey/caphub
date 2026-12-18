@@ -3,6 +3,8 @@ import type { Pipeline } from "../config";
 import { recordTelegramReceipt, submitCapture } from "../captures/captures";
 import type { CaptureInput } from "../captures/dedupe";
 import { rejectMatch } from "../entities/reject";
+import { chooseCandidate, requestCancel } from "../members/choice";
+import { countQuestionsToday, createCaptionQuestion, createReplyQuestion, findReplyTarget, setQuestionReceipt } from "../members/questions";
 import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, searchMemberItems } from "../members/items";
 import { findMemberByTelegramId, OWNER_MEMBER_ID, registerPilot, type Member } from "../members/members";
 import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, recordReceiptChat, restoreDuplicateItem } from "../members/usage";
@@ -11,7 +13,7 @@ import type { InlineKeyboardMarkup, TelegramApi } from "./api";
 import { downloadTelegramImage } from "./capture";
 import type { IntroThrottle } from "./intro-throttle";
 import { isMessageNotModified } from "./notify-errors";
-import { formatPilotCard, formatPilotList, PILOT_TEXT, REGISTER_BUTTON_TEXT } from "./pilot-format";
+import { formatChosen, formatPilotCard, formatPilotList, PILOT_TEXT, REGISTER_BUTTON_TEXT } from "./pilot-format";
 import { classifyPilotUpdate, encodePilotCallback, type PilotUpdate } from "./pilot-router";
 
 // Entry for every Telegram update from a non-owner account (Task 6 routes `not-owner` here).
@@ -25,6 +27,8 @@ export interface PilotBotDeps {
   pipeline: Pipeline;
   maxMembers: number;
   dailyLimit: number;
+  /** Questions per member per Shanghai day (AJ-1852). */
+  dailyQuestions: number;
   /** Caps the stranger intro reply (the register button is never throttled). */
   introThrottle: IntroThrottle;
   log?: (o: Record<string, unknown>) => void;
@@ -40,6 +44,9 @@ export type PilotOutcome =
   | { kind: "still-verifying"; captureId: string }
   | { kind: "listed"; count: number } | { kind: "searched"; count: number }
   | { kind: "deleted" } | { kind: "rejected"; runId: string }
+  | { kind: "chosen"; runId: string } | { kind: "declined" } | { kind: "stale" }
+  | { kind: "cancelled" } | { kind: "already-done" }
+  | { kind: "asked"; questionId: string } | { kind: "questions-limited" }
   | { kind: "not-found" } | { kind: "object-gone" } | { kind: "help" }
   | { kind: "failed"; reason: string };
 
@@ -171,6 +178,10 @@ async function handleStranger(deps: PilotBotDeps, update: Actionable, answer: An
   return { kind: "intro" };
 }
 
+/**
+ * A submission, then (AJ-1851) its image caption as a possible question — recorded only once the
+ * run is queued or the card restored, so it is never judged against the capture's previous run.
+ */
 async function handleSubmission(deps: PilotBotDeps, member: Member, update: Submission): Promise<PilotOutcome> {
   // R2: checked before downloading anything.
   if (await overLimit(deps, member)) {
@@ -192,10 +203,13 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
     input = { source: "telegram", kind: "text", text: update.text };
   }
 
+  const note = update.kind === "image" ? update.note : null;
   const result = await submitCapture(
-    { pool: deps.pool, objects: deps.objects, pipeline: deps.pipeline }, { ...input, memberId: member.id }
+    { pool: deps.pool, objects: deps.objects, pipeline: deps.pipeline }, { ...input, memberId: member.id, note }
   );
+  const asked = () => (note ? askCaption(deps, member, update, result.captureId, note) : Promise.resolve());
   if (!result.duplicate) {
+    await asked();
     await sendReceipt(deps, member, update, result.captureId);
     // Non-duplicate submissions always queue a run.
     return { kind: "submitted", captureId: result.captureId, runId: result.runId as string };
@@ -205,6 +219,7 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
   // An active run comes first: mid 不是这个 re-run the capture still resolves to the rejected
   // entity, which must not be shown again.
   if (await hasActiveRun(deps.pool, result.captureId)) {
+    await asked();
     await send(deps, update, PILOT_TEXT.stillVerifying);
     return { kind: "still-verifying", captureId: result.captureId };
   }
@@ -214,6 +229,7 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
       ?? { itemId: item.id, title: item.title, type: item.type, summary: null, summaryPoints: null, sourceUrl: null, publicCard: null };
     const { text, replyMarkup } = formatPilotCard(card);
     await send(deps, update, text, replyMarkup);
+    await asked();
     return { kind: "restored", itemId: item.id };
   }
   if (await overLimit(deps, member)) {
@@ -222,8 +238,52 @@ async function handleSubmission(deps: PilotBotDeps, member: Member, update: Subm
   }
   const queued = await queueAnalysisRun(deps.pool, member.id, result.captureId, deps.pipeline);
   if (!queued) throw new Error(`queueAnalysisRun: capture ${result.captureId} not owned by ${member.id}`);
+  await asked();
   await sendReceipt(deps, member, update, result.captureId);
   return { kind: "submitted", captureId: result.captureId, runId: queued.runId };
+}
+
+/** Records an image caption as a question to answer later, within the question limit. Never throws. */
+async function askCaption(deps: PilotBotDeps, member: Member, update: Submission, captureId: string, note: string): Promise<void> {
+  try {
+    if ((await countQuestionsToday(deps.pool, member.id)) >= deps.dailyQuestions) return;
+    await createCaptionQuestion(deps.pool, { memberId: member.id, captureId, question: note, chatId: update.chatId });
+  } catch (error) {
+    logOf(deps)({ msg: "pilot caption question failed", captureId, error: errorMessage(error) });
+  }
+}
+
+type TextMessage = Extract<PilotUpdate, { kind: "text" }>;
+
+/**
+ * AJ-1852: a text reply to one of the member's cards (or answers) is a question about that card.
+ * Returns null when the replied-to message is not one we know, so the text is handled as a submission.
+ */
+async function handleReplyQuestion(deps: PilotBotDeps, member: Member, update: TextMessage): Promise<PilotOutcome | null> {
+  if (!update.replyTo) return null;
+  const target = await findReplyTarget(deps.pool, member.id, update.chatId, update.replyTo);
+  if (target.kind === "none") return null;
+  if (target.kind === "gone") {
+    await send(deps, update, PILOT_TEXT.notFound);
+    return { kind: "not-found" };
+  }
+  if ((await countQuestionsToday(deps.pool, member.id)) >= deps.dailyQuestions) {
+    await send(deps, update, PILOT_TEXT.questionsLimited);
+    return { kind: "questions-limited" };
+  }
+  const questionId = await createReplyQuestion(deps.pool, {
+    memberId: member.id, itemId: target.itemId, question: update.text, chatId: update.chatId, askMessageId: update.messageId
+  });
+  const receipt = await send(deps, update, PILOT_TEXT.asking);
+  if (receipt !== null) {
+    try {
+      await setQuestionReceipt(deps.pool, member.id, questionId, receipt);
+    } catch (error) {
+      // The answer then goes out as a new reply instead of editing the receipt.
+      logOf(deps)({ msg: "pilot question receipt record failed", questionId, error: errorMessage(error) });
+    }
+  }
+  return { kind: "asked", questionId };
 }
 
 async function handleCommand(deps: PilotBotDeps, member: Member, update: Command): Promise<PilotOutcome> {
@@ -253,6 +313,9 @@ async function handleCallback(deps: PilotBotDeps, member: Member, update: Callba
     await editOrSend(deps, update, PILOT_TEXT.registered);
     return { kind: "registered" };
   }
+  if (update.action === "choose") return handleChoose(deps, member, update, answer);
+  if (update.action === "cancel") return handleCancel(deps, member, update, answer);
+
   // decodePilotCallback guarantees an item id for delete / reject.
   const itemId = update.itemId as string;
 
@@ -292,6 +355,40 @@ async function handleCallback(deps: PilotBotDeps, member: Member, update: Callba
   return { kind: "rejected", runId: run.runId };
 }
 
+/** AJ-1849: the member picked a candidate (or 都不是) on a choice message. */
+async function handleChoose(deps: PilotBotDeps, member: Member, update: Callback, answer: Answer): Promise<PilotOutcome> {
+  // decodePilotCallback guarantees a run id and an option for choose.
+  const result = await chooseCandidate(deps.pool, member.id, update.runId as string, update.option as number | "none");
+  if (result.kind === "stale") {
+    await answer(PILOT_TEXT.alreadyHandled);
+    return { kind: "stale" };
+  }
+  await answer();
+  if (result.kind === "declined") {
+    await editOrSend(deps, update, PILOT_TEXT.declined);
+    return { kind: "declined" };
+  }
+  const messageId = await editOrSend(deps, update, formatChosen(result.choice.name));
+  await linkReceipt(deps, member, result.captureId, update.chatId, messageId);
+  return { kind: "chosen", runId: result.runId };
+}
+
+/** AJ-1850: 不是这个 on the "identified" receipt: stop the analysis at its next check. */
+async function handleCancel(deps: PilotBotDeps, member: Member, update: Callback, answer: Answer): Promise<PilotOutcome> {
+  const result = await requestCancel(deps.pool, member.id, update.runId as string);
+  if (result === "not-found") {
+    await answer(PILOT_TEXT.notFound);
+    return { kind: "not-found" };
+  }
+  if (result === "finished") {
+    await answer(PILOT_TEXT.alreadyDone);
+    return { kind: "already-done" };
+  }
+  await answer();
+  await editOrSend(deps, update, PILOT_TEXT.cancelled);
+  return { kind: "cancelled" };
+}
+
 /**
  * Handles one update from a non-owner account. Never throws: any unexpected error is logged,
  * answered with {@link PILOT_TEXT.failed} (best effort) and returned as `failed`.
@@ -313,9 +410,10 @@ export async function handlePilotUpdate(deps: PilotBotDeps, raw: unknown): Promi
     if (member.status === "blocked") return { kind: "blocked" };
 
     switch (update.kind) {
+      case "text":
+        return (await handleReplyQuestion(deps, member, update)) ?? await handleSubmission(deps, member, update);
       case "image":
       case "url":
-      case "text":
         return await handleSubmission(deps, member, update);
       case "command":
         return await handleCommand(deps, member, update);

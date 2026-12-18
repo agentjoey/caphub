@@ -43,6 +43,21 @@ export function visionPrompt(ocrText: string): string {
   ].filter(Boolean).join("\n\n");
 }
 
+/**
+ * The pilot's image identification (AJ-1849/1851): the owner's vision prompt plus the main
+ * subject, the subjects shown side by side, and which one the member's note points at.
+ */
+export function pilotVisionPrompt(ocrText: string, note: string | null): string {
+  return [
+    visionPrompt(ocrText),
+    "另外三项：subject 用不超过 20 个字写出图里主要对象的名称（工具名、产品名、提示词主题等）。" +
+      "candidates 列出图里并列呈现的不同对象，例如一份工具清单、一条同时介绍几个工具的推文或帖子，每项 name 为名称、hint 为图中可见的仓库、网址、作者等线索（没有就留空字符串），按图中顺序，最多 6 项（超过 6 项时只列前 6 项）；" +
+      "如果图片围绕一个主要对象，其余只是顺带提到（对比对象、依赖、作者的其他作品），candidates 只列这一个。" +
+      "focus：用户的说明明确指向 candidates 中的某一项时（例如「第三个」「那个画图的」「XX 怎么样」），给出它的下标（从 0 开始）；否则为 null。",
+    note ? `用户发图时写的说明：\n${note}` : "用户发图时没有写说明，focus 为 null。"
+  ].join("\n\n");
+}
+
 function videoMetaText(meta: YouTubeMeta | null): string {
   return meta
     ? `标题：${meta.title}\n频道：${meta.channel}\n发布：${meta.publishedAt}\n时长：${formatDuration(meta.durationSec)}\n简介：\n${meta.description.slice(0, 4000)}`
@@ -102,6 +117,9 @@ export const PUBLIC_CARD_INSTRUCTIONS = [
 const PUBLIC_CARD_VIDEO_ONLY = "这是一条视频投递：public_card 里除 verified 之外的字段同样只能依据视频内容来写，verified 可以用联网来源核实。";
 
 type ReasonMaterial = { material: Material; extraction: Extraction | null; sources: SearchResult["sources"] };
+
+/** The one subject of a multi-subject image the pilot card is about (AJ-1849). */
+export type PilotFocus = { name: string; hint: string };
 
 /**
  * The input sections both reason prompts share: raw input, extraction, video notes and web
@@ -204,9 +222,12 @@ export function reasonPrompt(input: ReasonMaterial & {
  * pinned suggestion, similar cards, existing tags, overlap, score, verdict, confidence or
  * signals. Its output is validated by `pilotCardSchemaFor`.
  */
-export function pilotReasonPrompt(input: ReasonMaterial & { scenarios: Scenario[] }): string {
+export function pilotReasonPrompt(input: ReasonMaterial & { scenarios: Scenario[]; focus?: PilotFocus | null }): string {
   return [
     `你在为一个 AI 能力收藏库建档：用户把看到的截图、文字、链接或视频投进来，你把它整理成一张卡片。${CAPABILITY_TYPE_DEFINITIONS}`,
+    input.focus
+      ? `这张图里有多个对象，用户要核实的是：${input.focus.name}${input.focus.hint ? `（线索：${input.focus.hint}）` : ""}。卡片只写这一个对象，标题、摘要、来源和 public_card 都只关于它，图里其他对象一律不写。`
+      : "",
     ...materialSections(input, "pilot"),
     scenariosSection(input.scenarios),
     CARD_SUMMARY_INSTRUCTION + "来源是否可信、有没有核实到，只写进 public_card.verified，不得写进 summary；" +

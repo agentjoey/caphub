@@ -28,6 +28,41 @@ export const extractionSchema = z.object({
 });
 export type Extraction = z.infer<typeof extractionSchema>;
 
+/**
+ * Most parallel subjects a pilot identification keeps (AJ-1849); extras are dropped, not rejected.
+ * Equal to the choice buttons Telegram shows, so every kept candidate can be picked.
+ */
+export const MAX_CANDIDATES = 6;
+export const CANDIDATE_NAME_MAX = 80;
+export const CANDIDATE_HINT_MAX = 200;
+/** A stored candidate (runs.candidates / runs.choice), already trimmed to its caps. */
+export const candidateSchema = z.object({ name: z.string().trim().min(1).max(CANDIDATE_NAME_MAX), hint: z.string().max(CANDIDATE_HINT_MAX).default("") });
+export type Candidate = z.infer<typeof candidateSchema>;
+
+const cap = (text: string, max: number) => Array.from(text.trim()).slice(0, max).join("");
+
+/**
+ * A pilot member's image identification (AJ-1849/1850/1851): the extraction plus the main
+ * subject's short name, the subjects the image presents side by side, and which of them the
+ * member's note points at. The owner's vision step keeps `extractionSchema`.
+ */
+export const pilotExtractionSchema = extractionSchema.extend({
+  // Loose bounds on purpose: the vision model only sees this schema in its prompt, and a list of
+  // ten tools must not fail the whole run. normalizeCandidates trims to the real caps.
+  subject: z.string().max(400).default(""),
+  candidates: z.array(z.object({ name: z.string().min(1).max(400), hint: z.string().max(1000).default("") })).max(50).default([]),
+  focus: z.number().int().nullable().default(null)
+});
+export type PilotExtraction = z.infer<typeof pilotExtractionSchema>;
+
+/** The candidates an identification keeps: blank names dropped, the rest trimmed to their caps, at most MAX_CANDIDATES. */
+export function normalizeCandidates(candidates: PilotExtraction["candidates"]): Candidate[] {
+  return candidates
+    .map((c) => ({ name: cap(c.name, CANDIDATE_NAME_MAX), hint: cap(c.hint, CANDIDATE_HINT_MAX) }))
+    .filter((c) => c.name !== "")
+    .slice(0, MAX_CANDIDATES);
+}
+
 /** Video transcription (lib/providers/gemini-video.ts): the image extraction plus timestamped key moments. */
 export const videoExtractionSchema = extractionSchema.extend({
   /**

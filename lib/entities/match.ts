@@ -18,22 +18,26 @@ export type MatchOptions = { excludeEntityIds?: string[] };
 /**
  * Live entity already attached to another capture with the same dedupe_key, across all members:
  * through that capture's undeleted owner card or a live member item. Oldest capture first.
+ * `singleSubjectOnly` (the pilot path, AJ-1849) skips captures whose image showed several
+ * subjects side by side: the entity attached there is the one *that* member picked, not
+ * necessarily the one this member means.
  */
 export async function matchExact(
-  db: Queryable, input: { dedupeKey: string; captureId: string }
+  db: Queryable, input: { dedupeKey: string; captureId: string; singleSubjectOnly?: boolean }
 ): Promise<string | null> {
+  const single = input.singleSubjectOnly ? " AND coalesce(c.subject_count, 1) <= 1" : "";
   const { rows } = await db.query<{ entity_id: string }>(
     `SELECT cand.entity_id
        FROM (
          SELECT k.entity_id, c.created_at
            FROM caphub_v2.captures c
            JOIN caphub_v2.capabilities k ON k.capture_id = c.id AND k.deleted_at IS NULL
-          WHERE c.dedupe_key = $1 AND c.id <> $2 AND k.entity_id IS NOT NULL
+          WHERE c.dedupe_key = $1 AND c.id <> $2 AND k.entity_id IS NOT NULL${single}
          UNION ALL
          SELECT m.entity_id, c.created_at
            FROM caphub_v2.captures c
            JOIN caphub_v2.member_items m ON m.capture_id = c.id AND m.deleted_at IS NULL
-          WHERE c.dedupe_key = $1 AND c.id <> $2
+          WHERE c.dedupe_key = $1 AND c.id <> $2${single}
        ) cand
       WHERE ${liveEntitySql("cand.entity_id")}
       ORDER BY cand.created_at ASC

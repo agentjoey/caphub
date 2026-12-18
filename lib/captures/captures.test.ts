@@ -84,6 +84,26 @@ describe("submitCapture", () => {
     expect(out).toEqual({ captureId: "cap_existing", runId: null, duplicate: true });
     expect(queries.some((q) => q.text.startsWith("INSERT INTO caphub_v2.analysis_runs"))).toBe(false);
   });
+  it("stores the note on a new capture and replaces it on a duplicate, before the commit (AJ-1851)", async () => {
+    const fresh = fakePool(null);
+    await submitCapture({ pool: fresh.pool, objects, pipeline: "minimax" }, { source: "telegram", kind: "image", bytes: new Uint8Array([1]), mimeType: "image/png", memberId: "mem_p", note: "第三个\u0000" });
+    const insert = fresh.queries.find((q) => q.text.startsWith("INSERT INTO caphub_v2.captures"))!;
+    expect(insert.text).toContain("note");
+    expect(insert.values[12]).toBe("第三个");
+    const noNote = fakePool(null);
+    await submitCapture({ pool: noNote.pool, objects, pipeline: "minimax" }, { source: "web", kind: "text", text: "hi" });
+    expect(noNote.queries.find((q) => q.text.startsWith("INSERT INTO caphub_v2.captures"))!.values[12]).toBeNull();
+
+    const dup = fakePool({ id: "cap_existing" });
+    await submitCapture({ pool: dup.pool, objects, pipeline: "minimax" }, { source: "telegram", kind: "image", bytes: new Uint8Array([1]), mimeType: "image/png", memberId: "mem_p", note: "能在手机用吗" });
+    const texts = dup.queries.map((q) => q.text);
+    const update = dup.queries.find((q) => q.text.startsWith("UPDATE caphub_v2.captures SET note"))!;
+    expect(update.values).toEqual(["cap_existing", "能在手机用吗"]);
+    expect(texts.indexOf(update.text)).toBeLessThan(texts.indexOf("COMMIT"));
+    const dupNoNote = fakePool({ id: "cap_existing" });
+    await submitCapture({ pool: dupNoNote.pool, objects, pipeline: "minimax" }, { source: "web", kind: "text", text: "hi" });
+    expect(dupNoNote.queries.some((q) => q.text.includes("SET note"))).toBe(false);
+  });
   it("tracks a new image's object for retention", async () => {
     const { pool, queries } = fakePool(null);
     await submitCapture({ pool, objects, pipeline: "minimax" }, { source: "web", kind: "image", bytes: new Uint8Array([1]), mimeType: "image/png" });

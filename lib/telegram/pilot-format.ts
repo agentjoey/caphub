@@ -1,9 +1,9 @@
-import { summaryPointLabel, type CapabilityType, type StoredPublicCard } from "../analysis/card";
+import { summaryPointLabel, type Candidate, type CapabilityType, type StoredPublicCard } from "../analysis/card";
 import { TYPE_LABEL, typeLabel } from "../library/labels";
 import type { MemberItem } from "../members/items";
 import { escapeHtml, type InlineKeyboardMarkup } from "./api";
 import { PROMPT_UNRESOLVED_LINE, TELEGRAM_MESSAGE_MAX_LEN } from "./format";
-import { encodePilotCallback } from "./pilot-router";
+import { encodePilotCallback, MAX_CHOICE_OPTIONS } from "./pilot-router";
 import { formatPublicCardHtml } from "./public-card-format";
 import { truncate } from "./router";
 import { telegramTextLength } from "./text-length";
@@ -16,6 +16,8 @@ export const PILOT_TEXT: {
   intro: string; registered: string; full: string; limited: string; verifying: string; stillVerifying: string;
   help: string; searchUsage: string; notFound: string; deleted: string; objectGone: string; notAiRelated: string; failed: string;
   listEmpty: string; searchEmpty: string;
+  chooseHeading: string; chooseNone: string; declined: string; alreadyHandled: string; cancelled: string; alreadyDone: string;
+  asking: string; questionsLimited: string; answerFailed: string; replyHint: string;
 } = {
   intro: [
     "你好！看到 AI 工具或新玩法，把截图、链接或一段文字发给我，我帮你核实它是什么、靠不靠谱，并收进你的收藏。",
@@ -23,12 +25,24 @@ export const PILOT_TEXT: {
     "· 识别出的、关于这个东西本身的事实会进入共享档案",
     "点下面的「注册」按钮后才能开始使用。"
   ].join("\n"),
-  registered: "注册好了！直接发截图、链接或文字给我就行。\n/list 看最近的收藏，/search 关键词 搜收藏。",
+  registered: [
+    "注册好了！直接发截图、链接或文字给我就行。",
+    "发截图时可以在图下写一句：想核实图里哪一个，或者想问什么。",
+    "对哪张卡片有问题，直接回复那张卡片问我。",
+    "/list 看最近的收藏，/search 关键词 搜收藏。"
+  ].join("\n"),
   full: "试点名额已满，暂时不能注册。",
   limited: "今天的验证次数用完了，明天再来。",
   verifying: "收到，验证中…",
   stillVerifying: "这条还在验证中，稍等一下。",
-  help: "发截图、链接或文字给我，我帮你核实并收藏。\n/list 最近的收藏\n/search 关键词 搜索收藏\n/help 查看说明",
+  help: [
+    "发截图、链接或文字给我，我帮你核实并收藏。",
+    "发截图时可以在图下写一句：想核实图里哪一个，或者想问什么。",
+    "对哪张卡片有问题，直接回复那张卡片问我。",
+    "/list 最近的收藏",
+    "/search 关键词 搜索收藏",
+    "/help 查看说明"
+  ].join("\n"),
   searchUsage: "用法：/search 关键词",
   notFound: "找不到这条收藏，可能已经删掉了。",
   deleted: "已删除这条收藏。",
@@ -36,8 +50,59 @@ export const PILOT_TEXT: {
   notAiRelated: "这条内容看起来和 AI 没什么关系，就不收藏了。",
   failed: "出了点问题，请稍后重试。",
   listEmpty: "还没有收藏。发一张截图、一个链接或一段文字试试。",
-  searchEmpty: "没有找到相关的收藏。"
+  searchEmpty: "没有找到相关的收藏。",
+  chooseHeading: "这张图里有好几个，你想核实哪一个？",
+  chooseNone: "都不是",
+  declined: "好的，这张先不核实了。想核实图里别的，在截图下面写一句是哪个，再发一次。",
+  alreadyHandled: "这条已经处理过了。",
+  cancelled: "好的，这次先不核实了。可以在截图下面写一句你想核实的是哪个，再发一次。",
+  alreadyDone: "已经核实完了。",
+  asking: "我查一下这份档案…",
+  questionsLimited: "今天的提问次数用完了，明天再来。",
+  answerFailed: "没能回答这个问题，请稍后再问。",
+  replyHint: "有问题可以直接回复这条消息问我。"
 };
+
+/** Longest candidate name on a choice button. */
+const CHOICE_BUTTON_MAX_LEN = 30;
+const IDENTIFIED_LABEL_MAX_LEN = 80;
+const ASKED_ECHO_MAX_LEN = 60;
+
+/** AJ-1849: the choice message for a NEEDS_CHOICE run — one button per candidate (up to six) and 都不是. */
+export function formatChoice(runId: string, candidates: Candidate[]): { text: string; replyMarkup: InlineKeyboardMarkup } {
+  const shown = candidates.slice(0, MAX_CHOICE_OPTIONS);
+  return {
+    text: PILOT_TEXT.chooseHeading,
+    replyMarkup: {
+      inline_keyboard: [
+        ...shown.map((c, i) => [{ text: truncate(c.name, CHOICE_BUTTON_MAX_LEN).text, callback_data: encodePilotCallback("choose", runId, i) }]),
+        [{ text: PILOT_TEXT.chooseNone, callback_data: encodePilotCallback("choose", runId, "none") }]
+      ]
+    }
+  };
+}
+
+/** AJ-1849: what the choice message turns into once a candidate is picked. */
+export function formatChosen(name: string): string {
+  return `好，核实「${escapeHtml(truncate(name, IDENTIFIED_LABEL_MAX_LEN).text)}」…`;
+}
+
+/** AJ-1850: the receipt once the analysis has identified something, with a stop button. */
+export function formatIdentified(runId: string, label: string): { text: string; replyMarkup: InlineKeyboardMarkup } {
+  return {
+    text: `认出来是：<b>${escapeHtml(truncate(label, IDENTIFIED_LABEL_MAX_LEN).text)}</b>\n正在核实，通常一两分钟。`,
+    replyMarkup: { inline_keyboard: [[{ text: "不是这个", callback_data: encodePilotCallback("cancel", runId) }]] }
+  };
+}
+
+/** AJ-1851/1852: an answer to a member's question; a caption answer repeats what was asked. */
+export function formatAnswer(input: { answer: string | null; question: string; source: "reply" | "caption" }): string {
+  const body = input.answer ? escapeHtml(input.answer) : PILOT_TEXT.answerFailed;
+  const text = input.source === "caption"
+    ? `你问：${escapeHtml(truncate(input.question, ASKED_ECHO_MAX_LEN).text)}\n\n${body}`
+    : body;
+  return fits(text) ? text : escapeHtml(truncate(input.answer ?? PILOT_TEXT.answerFailed, 1000).text);
+}
 
 export const REGISTER_BUTTON_TEXT = "注册";
 
@@ -121,6 +186,7 @@ function buildCard(type: string, f: CardFields): string {
   }
   if (f.unresolved) paragraphs.push(PROMPT_UNRESOLVED_LINE);
   if (f.href) paragraphs.push(`<a href="${f.href}">来源</a>`);
+  paragraphs.push(PILOT_TEXT.replyHint);
   return paragraphs.join("\n\n");
 }
 

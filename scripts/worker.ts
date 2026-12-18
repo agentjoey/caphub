@@ -21,6 +21,9 @@ import { editCardAfterEnrich, type HandleCallbackDeps } from "../lib/telegram/de
 import { runTelegramTick, type TelegramLoopDeps } from "../lib/telegram/loop";
 import { createIntroThrottle } from "../lib/telegram/intro-throttle";
 import { combineNotifyStates, runNotifyTick, type NotifyTickDeps } from "../lib/telegram/notify";
+import { notifyIdentified } from "../lib/telegram/pilot-notify";
+import { runQuestionTick } from "../lib/members/questions";
+import type { PilotDeps } from "../lib/analysis/pilot";
 import type { SearchDeps } from "../lib/telegram/search";
 import { EmbedBackoff } from "../lib/worker/embed-backoff";
 import { runEmbedTick, runEntityLinkTick } from "../lib/worker/embeddings";
@@ -52,7 +55,7 @@ function buildTelegramWiring(config: WorkerConfig, pool: Pool, objects: ObjectSt
   const search: SearchDeps = { pool, api, config };
   const callback: HandleCallbackDeps = { pool, api, ownerChatId, pipeline: config.pipeline, log };
   const pilot: PilotBotDeps = {
-    pool, api, objects, pipeline: config.pipeline, maxMembers: config.pilotMaxMembers, dailyLimit: config.pilotDailyLimit, introThrottle: createIntroThrottle(), log
+    pool, api, objects, pipeline: config.pipeline, maxMembers: config.pilotMaxMembers, dailyLimit: config.pilotDailyLimit, dailyQuestions: config.pilotDailyQuestions, introThrottle: createIntroThrottle(), log
   };
   const loopDeps: TelegramLoopDeps = { pool, api, ownerChatId, capture, search, callback, pilot, log, offsetCache: { loaded: false, value: undefined } };
   const notifyDeps: NotifyTickDeps = { pool, api, ownerChatId, log };
@@ -226,9 +229,13 @@ async function main() {
 
     // Telegram only runs in --daemon (its poll loop is a background task for the life of the
     // process, unlike the one-shot queue tick above); --dry-run/--once behave exactly as before.
+    // AJ-1850: set once Telegram is wired (daemon mode), so a pilot analysis can say what it
+    // identified before the slow part.
+    let onIdentified: PilotDeps["onIdentified"];
     if (config.telegram.enabled) {
       if (mode === "daemon") {
         const wiring = buildTelegramWiring(config, pool, objects, log);
+        onIdentified = (event) => notifyIdentified({ pool, api: wiring.api, log }, event);
         try {
           await ensureOwnerTelegramId(pool, config.telegram.ownerChatId!);
         } catch (e) {
@@ -309,13 +316,21 @@ async function main() {
             run: (lease, signal) => {
               const deps = selectPipelineDeps(pipelines, lease.pipeline);
               if (!deps) throw Object.assign(new Error(`no pipeline deps available for '${lease.pipeline}'`), { code: "PIPELINE_UNAVAILABLE" });
-              return runAnalysisLease(deps, lease, signal, { query: config.entityMatchQueryThreshold, doc: config.entityMatchDocThreshold });
+              return runAnalysisLease(deps, lease, signal, { query: config.entityMatchQueryThreshold, doc: config.entityMatchDocThreshold, onIdentified });
             },
             clock: () => new Date(),
             ownerToken: randomUUID,
             log
           }, controller.signal);
           if (state !== "idle") { log({ tick: state }); busy = true; }
+          // Pilot members' questions (AJ-1851/1852) every cycle, not only once the analysis queue
+          // is empty: an answer should not wait behind minutes of other members' analyses.
+          try {
+            const questionState = await runQuestionTick({ pool, call: reviewCall, log }, controller.signal);
+            if (questionState !== "idle") busy = true;
+          } catch (e) {
+            log({ questionTickError: e instanceof Error ? e.message : String(e) });
+          }
           if (state === "idle") {
             // Worker priority order (M3.7 brief): 普通分析 → 补充调研 → 深度分析 → review → embed.
             // Enrichment (M3.7) is tried right after the normal analysis tick, before deep

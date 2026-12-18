@@ -30,6 +30,7 @@ const envSchema = z.object({
   ENTITY_MATCH_QUERY_THRESHOLD: z.preprocess(unsetIfEmpty, z.coerce.number().min(0).max(1).optional()),
   PILOT_MAX_MEMBERS: z.preprocess(unsetIfEmpty, z.coerce.number().int().positive().default(50)),
   PILOT_DAILY_LIMIT: z.preprocess(unsetIfEmpty, z.coerce.number().int().positive().default(20)),
+  PILOT_DAILY_QUESTIONS: z.preprocess(unsetIfEmpty, z.coerce.number().int().positive().default(20)),
   ANALYSIS_ENABLED: boolTrue,
   RETENTION_ENABLED: boolTrue,
   TELEGRAM_ENABLED: bool
@@ -56,6 +57,8 @@ export interface Config {
   entityMatchQueryThreshold: number | null;
   pilotMaxMembers: number;
   pilotDailyLimit: number;
+  /** Questions a pilot member may ask about their cards per Shanghai calendar day (AJ-1852). */
+  pilotDailyQuestions: number;
   analysisEnabled: boolean;
   retentionEnabled: boolean;
   geminiVideoModel: string;
@@ -107,6 +110,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ro
     entityMatchQueryThreshold: e.ENTITY_MATCH_QUERY_THRESHOLD ?? null,
     pilotMaxMembers: e.PILOT_MAX_MEMBERS,
     pilotDailyLimit: e.PILOT_DAILY_LIMIT,
+    pilotDailyQuestions: e.PILOT_DAILY_QUESTIONS,
     analysisEnabled: e.ANALYSIS_ENABLED,
     retentionEnabled: e.RETENTION_ENABLED,
     geminiVideoModel: e.GEMINI_VIDEO_MODEL

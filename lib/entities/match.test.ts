@@ -77,6 +77,15 @@ describe("SQL matchers", () => {
     expect(text).not.toContain("ON TRUE");
     expect(calls[0].values).toEqual(["k", "cap_1"]);
   });
+  it("matchExact singleSubjectOnly skips multi-subject captures in both branches (AJ-1849)", async () => {
+    const plain = fake([]);
+    await matchExact(plain.db, { dedupeKey: "k", captureId: "c" });
+    expect(plain.calls[0].text).not.toContain("subject_count");
+    const single = fake([]);
+    await matchExact(single.db, { dedupeKey: "k", captureId: "c", singleSubjectOnly: true });
+    expect(single.calls[0].text.match(/AND coalesce\(c\.subject_count, 1\) <= 1/g)).toHaveLength(2);
+    expect(single.calls[0].values).toEqual(["k", "c"]);
+  });
   it("matchExact returns null with no rows", async () => {
     expect(await matchExact(fake().db, { dedupeKey: "k", captureId: "c" })).toBeNull();
   });
