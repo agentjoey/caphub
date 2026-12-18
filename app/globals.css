@@ -529,6 +529,29 @@ a.badge--status-superseded:hover { border-color: var(--ink); }
 .list-row__title { font-size: var(--text-lg); font-weight: 600; line-height: 1.4; letter-spacing: -0.005em; overflow-wrap: anywhere; }
 .list-row__meta { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--ink-faint); font-size: var(--text-sm); line-height: 1.4; }
 .list-row .tag-list { margin-top: var(--space-2); }
+/* AJ-1853: what the analysis identified, a choice between several subjects, a stop. */
+.list-row__kicker { margin-bottom: 2px; color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: 0.04em; }
+.list-row__choice { margin-top: var(--space-3); }
+.list-row__choice p { margin-bottom: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
+.list-row__choice ul { display: flex; flex-wrap: wrap; gap: 6px; }
+.list-row__choice .btn--quiet { color: var(--ink-faint); }
+.list-row__hint { margin-top: 6px; color: var(--ink-muted); font-size: var(--text-sm); }
+.list-row > div > .inline-error { margin-top: var(--space-2); }
+.list-row__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.list-row__actions:empty { display: none; }
+/* AJ-1853: questions on a card's page. */
+.ask-form { display: flex; gap: var(--space-2); }
+.ask-form input { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; color: var(--ink); background: var(--paper); border: 1px solid var(--hairline-strong); border-radius: var(--radius-md); font: inherit; font-size: var(--text-base); }
+.ask-form input::placeholder { color: var(--ink-faint); }
+.ask-form + .inline-error { margin-top: var(--space-2); }
+.card-questions { margin-top: var(--space-5); border-top: 1px solid var(--hairline); }
+.card-questions li { padding: var(--space-4) 0; border-bottom: 1px solid var(--hairline-faint); }
+.card-questions__q { font-weight: 600; overflow-wrap: anywhere; }
+.card-questions__a { margin-top: 6px; max-width: var(--measure); color: var(--ink-muted); line-height: var(--leading-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.card-questions__meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-xs); }
+.card-questions__meta button { color: var(--ink-faint); text-decoration: underline; text-underline-offset: 3px; }
+.card-questions__meta button:hover { color: var(--ink); }
+@media (max-width: 600px) { .ask-form { flex-direction: column; } }
 /* Serial (e.g. SKL-0012): subdued mono next to titles. */
 .serial { margin-left: 2px; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 400; letter-spacing: 0.02em; color: var(--ink-faint); white-space: nowrap; vertical-align: 0.1em; }
 .page-title .serial { font-size: var(--text-sm); vertical-align: 0.45em; }
@@ -544,6 +567,8 @@ a.badge--status-superseded:hover { border-color: var(--ink); }
   .list-row > :last-child { grid-column: 2; }
   /* Recent-list 查看 stays a compact inline button under the meta, not a full-width bar. */
   .list-row > .btn:last-child { justify-self: start; margin-top: -4px; padding: 5px 12px; }
+  .list-row__actions { justify-self: start; margin-top: -4px; }
+  .list-row__actions .btn { padding: 5px 12px; }
   .thumb { width: 44px; height: 44px; }
 }
 

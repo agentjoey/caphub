@@ -5,6 +5,7 @@ import {
   decide, editSuggestion, ignoreOverlap, requestDeepAnalysis, requestRerun, requestReview, setStatus, softDelete,
   supersedeOverlapTarget, type ActionResult, type CapabilityStatus
 } from "../lib/library/actions";
+import { askForOwner, chooseForOwner, deleteQuestionForOwner, stopForOwner } from "../lib/library/lens-actions";
 import { getLocale } from "../lib/i18n/locale";
 import { getRuntime } from "../lib/runtime";
 import { wakeWorker } from "../lib/worker/wake";
@@ -50,4 +51,21 @@ export async function ignoreOverlapAction(id: string, expectedUpdatedAt: string)
 export async function supersedeOverlapTargetAction(id: string): Promise<ActionResult> {
   const locale = await getLocale();
   const r = await supersedeOverlapTarget(getRuntime().pool, { id }, locale); refresh(); return r;
+}
+// AJ-1853: choose a subject, stop an analysis, ask about a card (lib/library/lens-actions.ts).
+export async function chooseCandidateAction(runId: string, option: number | "none"): Promise<ActionResult> {
+  const locale = await getLocale();
+  const r = await chooseForOwner(getRuntime().pool, { runId, option }, locale); refresh(); return r;
+}
+export async function stopRunAction(runId: string): Promise<ActionResult> {
+  const locale = await getLocale();
+  const r = await stopForOwner(getRuntime().pool, { runId }, locale); refresh(); return r;
+}
+export async function askCardAction(capabilityId: string, question: string): Promise<ActionResult> {
+  const locale = await getLocale();
+  const r = await askForOwner(getRuntime().pool, { capabilityId, question }, locale); refresh(); return r;
+}
+export async function deleteQuestionAction(questionId: string): Promise<ActionResult> {
+  const locale = await getLocale();
+  const r = await deleteQuestionForOwner(getRuntime().pool, { questionId }, locale); refresh(); return r;
 }

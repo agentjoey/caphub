@@ -118,8 +118,14 @@ const PUBLIC_CARD_VIDEO_ONLY = "这是一条视频投递：public_card 里除 ve
 
 type ReasonMaterial = { material: Material; extraction: Extraction | null; sources: SearchResult["sources"] };
 
-/** The one subject of a multi-subject image the pilot card is about (AJ-1849). */
+/** The one subject of a multi-subject image the card is about (AJ-1849, AJ-1853). */
 export type PilotFocus = { name: string; hint: string };
+
+function focusSection(focus: PilotFocus | null | undefined): string {
+  return focus
+    ? `这张图里有多个对象，用户要核实的是：${focus.name}${focus.hint ? `（线索：${focus.hint}）` : ""}。卡片只写这一个对象，标题、摘要、来源和 public_card 都只关于它，图里其他对象一律不写。`
+    : "";
+}
 
 /**
  * The input sections both reason prompts share: raw input, extraction, video notes and web
@@ -189,6 +195,8 @@ export function reasonPrompt(input: ReasonMaterial & {
   /** Human-edited suggestion fields, passed as hard constraints so the generated playbook fits. */
   pinnedType?: CapabilityType | null;
   pinnedUsage?: "integrate" | "reference" | null;
+  /** AJ-1853: the subject the owner picked (or named in the note) on a multi-subject web screenshot. */
+  focus?: PilotFocus | null;
 }): string {
   const pinnedSuggestion = input.pinnedType || input.pinnedUsage
     ? `硬性约束：${input.pinnedType ? `type 已由人工确定为「${input.pinnedType}」，必须原样保留` : "type 按输入判断"}${input.pinnedUsage ? `；usage 已由人工确定为「${input.pinnedUsage}」，必须原样保留` : ""}；playbook 必须与 type/usage 匹配（experience 类型必须使用 { kind: "experience", content, when_to_use } 形状，并把核心内容写进 playbook.content）。`
@@ -196,6 +204,7 @@ export function reasonPrompt(input: ReasonMaterial & {
   return [
     `你在为一个个人 agent 能力库做评估与建档。${CAPABILITY_TYPE_DEFINITIONS}`,
     pinnedSuggestion,
+    focusSection(input.focus),
     ...materialSections(input, "owner"),
     input.similar.length
       ? `库里已有的相似能力（候选相似卡，编号 · 标题 · 类型 · 一句话，用于判断是否重叠）：\n${input.similar.map((s) => `${s.code ?? "（无编号）"} · ${s.title} · ${s.type} · ${s.summary}`).join("\n")}`
@@ -225,9 +234,7 @@ export function reasonPrompt(input: ReasonMaterial & {
 export function pilotReasonPrompt(input: ReasonMaterial & { scenarios: Scenario[]; focus?: PilotFocus | null }): string {
   return [
     `你在为一个 AI 能力收藏库建档：用户把看到的截图、文字、链接或视频投进来，你把它整理成一张卡片。${CAPABILITY_TYPE_DEFINITIONS}`,
-    input.focus
-      ? `这张图里有多个对象，用户要核实的是：${input.focus.name}${input.focus.hint ? `（线索：${input.focus.hint}）` : ""}。卡片只写这一个对象，标题、摘要、来源和 public_card 都只关于它，图里其他对象一律不写。`
-      : "",
+    focusSection(input.focus),
     ...materialSections(input, "pilot"),
     scenariosSection(input.scenarios),
     CARD_SUMMARY_INSTRUCTION + "来源是否可信、有没有核实到，只写进 public_card.verified，不得写进 summary；" +

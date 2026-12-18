@@ -86,3 +86,18 @@ export async function requestCancel(pool: Pool, memberId: string, runId: string)
   );
   return existing[0] ? "finished" : "not-found";
 }
+
+/**
+ * AJ-1853: 都不是 on the owner's web row. The NEEDS_CHOICE run is marked CANCELLED so the row shows
+ * "已停止" with its rerun button instead of asking again. Telegram edits its message instead.
+ */
+export async function declineChoice(pool: Pool, memberId: string, runId: string): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    `UPDATE caphub_v2.analysis_runs ar SET error_code = 'CANCELLED'
+       FROM caphub_v2.captures c
+      WHERE ar.id = $1 AND c.id = ar.capture_id AND c.member_id = $2
+        AND ar.state = 'failed' AND ar.error_code = 'NEEDS_CHOICE'`,
+    [runId, memberId]
+  );
+  return (rowCount ?? 0) > 0;
+}

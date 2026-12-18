@@ -5,16 +5,19 @@ import { withTimeout } from "../analysis/structured";
 import { newId } from "../ids";
 import { jsonStringifyStripNul, stripNul } from "../text/sanitize";
 import { findLiveItemForEntity, resolveCaptureEntity } from "./items";
+import { OWNER_MEMBER_ID } from "./members";
 import { PILOT_TIME_ZONE } from "./usage";
 
 // AJ-1851 / AJ-1852: a pilot member's questions about one of their cards — a reply to the card
 // (or to an earlier answer), or the caption they wrote on the image. Answered from that card's
-// shared entity only; every statement is scoped by member_id. Nothing here reads the owner's
-// library or another member's data.
+// shared entity only; every statement is scoped by member_id. A pilot member's question never
+// reads the owner's library or another member's data.
+// AJ-1853: the owner asks on a card's web page (source "web"), or in the note of a web
+// screenshot (source "caption", no chat); those are answered from the owner's own card.
 
 type Queryable = Pick<Pool | PoolClient, "query">;
 
-export type QuestionSource = "reply" | "caption";
+export type QuestionSource = "reply" | "caption" | "web";
 export type QuestionState = "waiting" | "pending" | "running" | "answered" | "skipped" | "failed";
 
 export interface QuestionRow {
@@ -22,6 +25,8 @@ export interface QuestionRow {
   memberId: string;
   captureId: string | null;
   itemId: string | null;
+  /** The owner's card a web question (or an owner caption, once answered) belongs to. */
+  capabilityId: string | null;
   source: QuestionSource;
   question: string;
 }
@@ -78,7 +83,7 @@ export async function setQuestionReceipt(pool: Queryable, memberId: string, ques
  * turns out to be a question. A newer caption on the same capture replaces an unanswered older one.
  */
 export async function createCaptionQuestion(
-  pool: Queryable, input: { memberId: string; captureId: string; question: string; chatId: number }
+  pool: Queryable, input: { memberId: string; captureId: string; question: string; chatId: number | null }
 ): Promise<string> {
   await pool.query(
     `UPDATE caphub_v2.member_questions SET state = 'skipped'
@@ -89,9 +94,54 @@ export async function createCaptionQuestion(
   await pool.query(
     `INSERT INTO caphub_v2.member_questions (id, member_id, capture_id, source, question, state, chat_id)
      VALUES ($1, $2, $3, 'caption', $4, 'waiting', $5)`,
-    [id, input.memberId, input.captureId, capQuestion(input.question), String(input.chatId)]
+    [id, input.memberId, input.captureId, capQuestion(input.question), input.chatId === null ? null : String(input.chatId)]
   );
   return id;
+}
+
+/** AJ-1853: the owner's question on a card's web page; answered as soon as the worker gets to it. */
+export async function createWebQuestion(pool: Queryable, input: { capabilityId: string; question: string }): Promise<string> {
+  const id = newId("qst");
+  await pool.query(
+    `INSERT INTO caphub_v2.member_questions (id, member_id, capability_id, source, question, state)
+     VALUES ($1, $2, $3, 'web', $4, 'pending')`,
+    [id, OWNER_MEMBER_ID, input.capabilityId, capQuestion(input.question)]
+  );
+  return id;
+}
+
+export interface CardQuestion {
+  id: string;
+  source: QuestionSource;
+  question: string;
+  state: QuestionState;
+  answer: string | null;
+  createdAt: string;
+  answeredAt: string | null;
+}
+
+/**
+ * The owner's questions shown on a card's page: asked there, or in the note of the web screenshot
+ * the card came from. Newest first; captions that were not questions are left out.
+ */
+export async function listCardQuestions(pool: Queryable, capabilityId: string): Promise<CardQuestion[]> {
+  const { rows } = await pool.query<CardQuestion>(
+    `SELECT q.id, q.source, q.question, q.state, q.answer, q.created_at AS "createdAt", q.answered_at AS "answeredAt"
+       FROM caphub_v2.member_questions q
+      WHERE q.member_id = $2 AND q.state <> 'skipped'
+        AND (q.capability_id = $1
+          OR (q.source = 'caption' AND q.capture_id = (SELECT capture_id FROM caphub_v2.capabilities WHERE id = $1)))
+      ORDER BY q.created_at DESC
+      LIMIT 50`,
+    [capabilityId, OWNER_MEMBER_ID]
+  );
+  return rows;
+}
+
+/** Deletes one of the owner's questions. */
+export async function deleteOwnerQuestion(pool: Queryable, questionId: string): Promise<boolean> {
+  const { rowCount } = await pool.query("DELETE FROM caphub_v2.member_questions WHERE id = $1 AND member_id = $2", [questionId, OWNER_MEMBER_ID]);
+  return (rowCount ?? 0) > 0;
 }
 
 /** Where a reply points: a live item, an item that is gone, or nothing we know (an ordinary message). */
@@ -162,15 +212,35 @@ export async function claimQuestion(pool: Queryable): Promise<QuestionRow | null
          ORDER BY q.created_at
          LIMIT 1
          FOR UPDATE SKIP LOCKED)
-      RETURNING id, member_id AS "memberId", capture_id AS "captureId", item_id AS "itemId", source, question`
+      RETURNING id, member_id AS "memberId", capture_id AS "captureId", item_id AS "itemId", capability_id AS "capabilityId", source, question`
   );
   return rows[0] ?? null;
 }
 
-/** The fields of the member's card a question is answered from: the shared entity only. */
+/** The fields of the card a question is answered from: a pilot member's shared entity, or the owner's own card. */
 interface Profile {
   title: string; type: string; summary: string | null; summary_points: unknown; source_url: string | null;
   source_facts: unknown; public_card: unknown;
+  /** Owner cards only. */
+  playbook?: unknown; deep_analysis?: unknown;
+}
+
+async function loadOwnerProfile(pool: Queryable, capabilityId: string): Promise<Profile | null> {
+  const { rows } = await pool.query<Profile>(
+    `SELECT cb.title, cb.type, cb.summary, cb.summary_points, cb.source_url, cb.source_facts, cb.public_card, cb.playbook, cb.deep_analysis
+       FROM caphub_v2.capabilities cb
+       JOIN caphub_v2.captures c ON c.id = cb.capture_id
+      WHERE cb.id = $1 AND cb.deleted_at IS NULL AND c.member_id = $2`,
+    [capabilityId, OWNER_MEMBER_ID]
+  );
+  return rows[0] ?? null;
+}
+
+/** The owner's live card for a capture, if the analysis built one. */
+async function ownerCapabilityOf(pool: Queryable, captureId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(
+    "SELECT id FROM caphub_v2.capabilities WHERE capture_id = $1 AND deleted_at IS NULL", [captureId]);
+  return rows[0]?.id ?? null;
 }
 
 async function loadProfile(pool: Queryable, memberId: string, itemId: string): Promise<Profile | null> {
@@ -192,14 +262,16 @@ export const answerSchema = z.object({
 export function questionPrompt(profile: Profile, question: string, source: QuestionSource): string {
   const card = jsonStringifyStripNul({
     title: profile.title, type: profile.type, summary: profile.summary, summary_points: profile.summary_points,
-    source_url: profile.source_url, source_facts: profile.source_facts, public_card: profile.public_card
+    source_url: profile.source_url, source_facts: profile.source_facts, public_card: profile.public_card,
+    ...(profile.playbook !== undefined ? { playbook: profile.playbook } : {}),
+    ...(profile.deep_analysis ? { deep_analysis: profile.deep_analysis } : {})
   }).slice(0, 12_000);
   return [
     "你在回答一个普通用户关于某个 AI 工具 / 玩法的问题。下面是这个东西的档案，是你唯一可以依据的材料。",
     `档案（JSON）：\n${card}`,
     source === "caption"
       ? `用户发截图时写了这样一句话：\n${question}\n先判断它是不是在提问（例如「能在手机上用吗」「要钱吗」）。只是在指明想看哪一个、或者只是随手备注（例如「第三个」「看看这个」）时，is_question 为 false，answer 留空字符串。`
-      : `用户回复这张卡片问：\n${question}\nis_question 为 true；如果这句话不是问题（例如道谢），简短回应一句即可。`,
+      : `用户${source === "web" ? "在这张卡片的页面上" : "回复这张卡片"}问：\n${question}\nis_question 为 true；如果这句话不是问题（例如道谢），简短回应一句即可。`,
     "回答要求：只依据档案回答，不要编造档案里没有的功能、价格、版本或数据；档案里没有答案时直接说档案里没有，并告诉用户可以去哪里确认（例如档案里的来源链接）。用中文、纯文本、不用 Markdown，300 字以内，先给结论。"
   ].join("\n\n");
 }
@@ -230,48 +302,62 @@ async function invokeAnswer(deps: QuestionDeps, prompt: string, signal: AbortSig
 
 async function finish(
   pool: Queryable, q: QuestionRow,
-  outcome: { state: "answered" | "skipped" | "failed"; itemId: string | null; answer?: string; usage?: { inputTokens: number; outputTokens: number } }
+  outcome: {
+    state: "answered" | "skipped" | "failed"; itemId: string | null; capabilityId?: string | null;
+    answer?: string; usage?: { inputTokens: number; outputTokens: number };
+  }
 ): Promise<void> {
   await pool.query(
     `UPDATE caphub_v2.member_questions
-        SET state = $3, item_id = coalesce(item_id, $4), answer = $5, input_tokens = $6, output_tokens = $7, answered_at = now()
+        SET state = $3, item_id = coalesce(item_id, $4), answer = $5, input_tokens = $6, output_tokens = $7, answered_at = now(),
+            capability_id = coalesce(capability_id, $8)
       WHERE id = $2 AND member_id = $1 AND state = 'running'`,
-    [q.memberId, q.id, outcome.state, outcome.itemId, outcome.answer ?? null, outcome.usage?.inputTokens ?? null, outcome.usage?.outputTokens ?? null]
+    [q.memberId, q.id, outcome.state, outcome.itemId, outcome.answer ?? null, outcome.usage?.inputTokens ?? null, outcome.usage?.outputTokens ?? null,
+      outcome.capabilityId ?? null]
   );
+}
+
+/** Resolves the card a question is about and loads its profile. */
+async function resolveProfile(pool: Queryable, q: QuestionRow): Promise<{ itemId: string | null; capabilityId: string | null; profile: Profile | null }> {
+  if (q.memberId === OWNER_MEMBER_ID) {
+    const capabilityId = q.capabilityId ?? (q.captureId ? await ownerCapabilityOf(pool, q.captureId) : null);
+    return { itemId: null, capabilityId, profile: capabilityId ? await loadOwnerProfile(pool, capabilityId) : null };
+  }
+  let itemId = q.itemId;
+  if (!itemId && q.captureId) {
+    const entityId = await resolveCaptureEntity(pool, q.memberId, q.captureId);
+    itemId = entityId ? await findLiveItemForEntity(pool, q.memberId, entityId, q.captureId) : null;
+  }
+  return { itemId, capabilityId: null, profile: itemId ? await loadProfile(pool, q.memberId, itemId) : null };
 }
 
 /** Answers one claimed question. Never throws for a model failure: the row ends failed. */
 export async function answerQuestion(deps: QuestionDeps, q: QuestionRow, signal: AbortSignal): Promise<"answered" | "skipped" | "failed"> {
-  let itemId = q.itemId;
-  if (!itemId && q.captureId) {
-    const entityId = await resolveCaptureEntity(deps.pool, q.memberId, q.captureId);
-    itemId = entityId ? await findLiveItemForEntity(deps.pool, q.memberId, entityId, q.captureId) : null;
-  }
-  const profile = itemId ? await loadProfile(deps.pool, q.memberId, itemId) : null;
+  const { itemId, capabilityId, profile } = await resolveProfile(deps.pool, q);
   if (!profile) {
-    // A caption on a capture that ended with no card says nothing; a reply to a deleted card fails visibly.
+    // A caption on a capture that ended with no card says nothing; a question on a deleted card fails visibly.
     const state = q.source === "caption" ? "skipped" : "failed";
-    await finish(deps.pool, q, { state, itemId });
+    await finish(deps.pool, q, { state, itemId, capabilityId });
     return state;
   }
   try {
     const { value, usage } = await invokeAnswer(deps, questionPrompt(profile, q.question, q.source), signal);
     const answer = stripNul(value.answer).trim();
     if (q.source === "caption" && (!value.is_question || answer === "")) {
-      await finish(deps.pool, q, { state: "skipped", itemId, usage });
+      await finish(deps.pool, q, { state: "skipped", itemId, capabilityId, usage });
       return "skipped";
     }
     if (answer === "") {
-      await finish(deps.pool, q, { state: "failed", itemId, usage });
+      await finish(deps.pool, q, { state: "failed", itemId, capabilityId, usage });
       return "failed";
     }
-    await finish(deps.pool, q, { state: "answered", itemId, answer, usage });
+    await finish(deps.pool, q, { state: "answered", itemId, capabilityId, answer, usage });
     return "answered";
   } catch (error) {
     if (signal.aborted) throw error;
     deps.log?.({ questionFailed: q.id, error: error instanceof Error ? error.message : String(error) });
     const usage = (error as { usage?: { inputTokens: number; outputTokens: number } }).usage;
-    await finish(deps.pool, q, { state: "failed", itemId, usage });
+    await finish(deps.pool, q, { state: "failed", itemId, capabilityId, usage });
     return "failed";
   }
 }

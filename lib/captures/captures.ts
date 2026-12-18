@@ -99,23 +99,55 @@ export async function recordTelegramReceipt(
   );
 }
 
+/**
+ * AJ-1853: re-submitting a screenshot whose latest analysis was stopped (CANCELLED) or is waiting
+ * for a choice (NEEDS_CHOICE), and that has no card, queues a fresh run — the note it came with
+ * may now say which subject is meant. Returns the new run's id, or null when nothing was queued.
+ */
+export async function requeueStoppedCapture(pool: Pick<Pool, "query">, captureId: string, pipeline: Pipeline): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO caphub_v2.analysis_runs (id, capture_id, pipeline, state)
+     SELECT $1, $2, $3, 'queued'
+      WHERE (SELECT ar.state = 'failed' AND ar.error_code IN ('NEEDS_CHOICE', 'CANCELLED')
+               FROM caphub_v2.analysis_runs ar
+              WHERE ar.capture_id = $2 AND ar.kind = 'analysis'
+              ORDER BY ar.created_at DESC LIMIT 1)
+        AND NOT EXISTS (SELECT 1 FROM caphub_v2.capabilities cb WHERE cb.capture_id = $2 AND cb.deleted_at IS NULL)
+     ON CONFLICT (capture_id, pipeline) WHERE state IN ('queued','running') AND kind = 'analysis' DO NOTHING
+     RETURNING id`,
+    [newId("run"), captureId, pipeline]
+  );
+  return rows[0]?.id ?? null;
+}
+
 export interface RecentCapture {
   id: string; kind: "image" | "text" | "url"; createdAt: string;
+  /** web / telegram / import: only web screenshots show what was identified and can be stopped (AJ-1853). */
+  source: string;
   runState: "queued" | "running" | "done" | "failed" | null;
   capabilityId: string | null; errorCode: string | null;
   objectKey: string | null; thumbKey: string | null; text: string | null; url: string | null;
   title: string | null; verdict: "keep" | "discard" | "pending" | null; deleted: boolean;
   /** Steps the latest analysis run has recorded as succeeded — only while it is `running`, else `[]` (see lib/captures/stage.ts). */
   okSteps: string[];
+  /** The latest analysis run (AJ-1853): the choice / stop buttons act on it. */
+  runId: string | null;
+  /** What that run identified ("认出来是"), once known. */
+  identifiedLabel: string | null;
+  /** NEEDS_CHOICE runs: the subjects to choose from. */
+  candidates: unknown;
+  /** The owner already asked this run to stop. */
+  cancelRequested: boolean;
 }
 
 export async function listRecentCaptures(pool: Pool, limit = 20): Promise<RecentCapture[]> {
   const { rows } = await pool.query<RecentCapture>(
-    `SELECT c.id, c.kind, c.created_at AS "createdAt", r.state AS "runState", cb.id AS "capabilityId", r.error_code AS "errorCode",
+    `SELECT c.id, c.kind, c.source, c.created_at AS "createdAt", r.state AS "runState", cb.id AS "capabilityId", r.error_code AS "errorCode",
             c.object_key AS "objectKey", c.thumb_key AS "thumbKey", left(c.text, 140) AS text, c.url, cb.title, cb.verdict, (cb.deleted_at IS NOT NULL) AS deleted,
-            st.ok_steps AS "okSteps"
+            st.ok_steps AS "okSteps", r.id AS "runId", r.identified_label AS "identifiedLabel", r.candidates,
+            coalesce(r.cancel_requested, false) AS "cancelRequested"
      FROM caphub_v2.captures c
-     LEFT JOIN LATERAL (SELECT id, state, error_code FROM caphub_v2.analysis_runs WHERE capture_id = c.id AND kind = 'analysis' ORDER BY created_at DESC LIMIT 1) r ON true
+     LEFT JOIN LATERAL (SELECT id, state, error_code, identified_label, candidates, cancel_requested FROM caphub_v2.analysis_runs WHERE capture_id = c.id AND kind = 'analysis' ORDER BY created_at DESC LIMIT 1) r ON true
      LEFT JOIN LATERAL (SELECT coalesce(array_agg(DISTINCT s.step) FILTER (WHERE s.ok), '{}') AS ok_steps
                         FROM caphub_v2.analysis_steps s WHERE s.run_id = r.id AND r.state = 'running') st ON true
      LEFT JOIN caphub_v2.capabilities cb ON cb.capture_id = c.id

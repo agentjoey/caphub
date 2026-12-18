@@ -34,6 +34,8 @@ export const dictEn: Dict = {
       CAPTURE_NOT_FOUND: "Capture record not found",
       INVALID_IMAGE: "Image could not be parsed",
       INTERNAL: "Internal error",
+      NEEDS_CHOICE: "Waiting for your pick",
+      CANCELLED: "Stopped",
       fallback: "Analysis failed ({code})"
     }
   },
@@ -69,6 +71,11 @@ export const dictEn: Dict = {
     textLabel: "Text",
     textLimit: "/ 4,000",
     textPlaceholder: "Paste a prompt, an experience, or a note…",
+    noteLabel: "Note (optional)",
+    noteLimit: "/ 1,000",
+    notePlaceholder: "Which item in the image to check, or what you want to know. E.g. is the third one free?",
+    noteDescription: "Answers to questions show up on the card page.",
+    noteTooLong: "The note is limited to 1,000 characters",
     submitting: "Submitting…",
     bothFilledWarning: "Fill in only one of link or text",
     submit: "Submit",
@@ -89,7 +96,17 @@ export const dictEn: Dict = {
     deletedBadge: "Deleted",
     view: "View",
     stages: { read: "Read", watch: "Watch", search: "Search", reason: "Analyze", verdict: "Verdict" },
-    stagesAria: "Analyzing: step {n} of {total}, {stage}"
+    stagesAria: "Analyzing: step {n} of {total}, {stage}",
+    identified: "Identified as",
+    stop: "Not this one",
+    stopping: "Stopping…",
+    stopRequested: "Stopping",
+    choosePrompt: "This image shows several things. Pick one to check:",
+    chooseNone: "None of these",
+    choiceBadge: "Your pick",
+    stoppedBadge: "Stopped",
+    stoppedHint: "Say which one in the note and submit again, or rerun.",
+    actionFailed: "That didn't work, please try again later."
   },
   review: {
     title: "Review",
@@ -130,6 +147,16 @@ export const dictEn: Dict = {
     moreFooter: "{count} more · Next page"
   },
   detail: {
+    askTitle: "Ask about this card",
+    askPlaceholder: "E.g. how do I install it? Is it free? How does it compare with X?",
+    askLabel: "Question",
+    askSubmit: "Ask",
+    askSubmitting: "Asking…",
+    askPending: "Looking it up…",
+    askFailedAnswer: "Couldn't answer this one. Try asking again.",
+    askFromNote: "Asked when submitted",
+    askDelete: "Delete",
+    askError: "Couldn't send the question, please try again later.",
     points: "Key points",
     actionsTitle: "Actions",
     archiveAria: "Record and actions",
@@ -371,6 +398,10 @@ export const dictEn: Dict = {
     overlapTargetInvalid: "The overlap finding's card serial is invalid",
     overlapTargetAlreadyRetired: "The other card is already deprecated or superseded, nothing to do",
     deepNotKept: "Only kept cards can be deep-analyzed",
-    deepAlreadyQueued: "Deep analysis already queued or running"
+    deepAlreadyQueued: "Deep analysis already queued or running",
+    choiceStale: "Already handled, refresh to see",
+    stopTooLate: "Already writing the card, too late to stop",
+    questionInvalid: "The question can't be empty or over 1000 characters",
+    questionNotFound: "That question is gone"
   }
 };

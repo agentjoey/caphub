@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { getDict, type Locale } from "../../lib/i18n";
 
 const ACCEPTED_MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
+/** With an image, the text box is the note (AJ-1853): which item to check, or a question. */
+const NOTE_MAX_CHARS = 1000;
 
 function formatBytes(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.ceil(bytes / 1024))} KiB` : `${Number((bytes / 1024 / 1024).toFixed(2))} MiB`;
@@ -75,18 +77,23 @@ export function CaptureForm({ locale = "zh" }: { locale?: Locale }) {
   const bothFilled = sourceUrl.trim().length > 0 && text.trim().length > 0;
   const hasContent = !!file || sourceUrl.trim().length > 0 || text.trim().length > 0;
   const linkInvalid = !file && sourceUrl.trim().length > 0 && !sourceUrl.trim().startsWith("https://");
+  const noteTooLong = !!file && Array.from(text.trim()).length > NOTE_MAX_CHARS;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !hasContent || (!file && bothFilled) || linkInvalid) return;
+    if (pending || !hasContent || (!file && bothFilled) || linkInvalid || noteTooLong) return;
     setPending(true);
     setError(null);
     setDuplicateNotice(false);
     setDuplicateCapabilityId(null);
     try {
       const body = new FormData();
-      if (file) body.set("file", file);
-      else body.set("text", sourceUrl.trim() || text.trim());
+      if (file) {
+        body.set("file", file);
+        if (text.trim()) body.set("note", text.trim());
+      } else {
+        body.set("text", sourceUrl.trim() || text.trim());
+      }
       const response = await fetch("/api/captures", { method: "POST", body });
       const payload = (await response.json()) as { error?: string; duplicate?: boolean; capabilityId?: string | null };
       if (!response.ok) {
@@ -111,9 +118,10 @@ export function CaptureForm({ locale = "zh" }: { locale?: Locale }) {
 
   const submitLabel = pending ? dict.submitting
     : linkInvalid ? dict.linkInvalid
+    : noteTooLong ? dict.noteTooLong
     : hasContent ? (bothFilled && !file ? dict.bothFilledWarning : dict.submit)
     : dict.submitPlaceholder;
-  const submitDisabled = pending || !hasContent || (!file && bothFilled) || linkInvalid;
+  const submitDisabled = pending || !hasContent || (!file && bothFilled) || linkInvalid || noteTooLong;
 
   return (
     <>
@@ -165,9 +173,13 @@ export function CaptureForm({ locale = "zh" }: { locale?: Locale }) {
             )}
           </div>
           <div className="caphub-field">
-            <label htmlFor="capture-text">{dict.textLabel} <span>{text.length.toLocaleString("en-US")} {dict.textLimit}</span></label>
-            <textarea id="capture-text" maxLength={4000} placeholder={dict.textPlaceholder} value={text}
-              disabled={pending || !!file} onChange={(event) => setText(event.target.value)} onPaste={handlePaste} />
+            <label htmlFor="capture-text">
+              {file ? dict.noteLabel : dict.textLabel} <span>{text.length.toLocaleString("en-US")} {file ? dict.noteLimit : dict.textLimit}</span>
+            </label>
+            <textarea id="capture-text" maxLength={file ? NOTE_MAX_CHARS : 4000} placeholder={file ? dict.notePlaceholder : dict.textPlaceholder} value={text}
+              disabled={pending} aria-invalid={noteTooLong} aria-describedby={file ? "capture-note-help" : undefined}
+              onChange={(event) => setText(event.target.value)} onPaste={handlePaste} />
+            {file && <p id="capture-note-help">{noteTooLong ? dict.noteTooLong : dict.noteDescription}</p>}
           </div>
           <button className="caphub-submit" type="submit" disabled={submitDisabled}>
             {pending && <span className="caphub-spinner" aria-hidden="true" />}{submitLabel}

@@ -11,7 +11,11 @@ import type { ObjectStore } from "../storage/s3";
 import { createGeminiVideoCall } from "../providers/gemini-video";
 import { RunBudget } from "./budget";
 import { upsertCapability } from "./capabilities";
-import { extractionSchema, videoExtractionSchema, VIDEO_CLIP_SEC, type CapabilityType, type Extraction } from "./card";
+import { extractionSchema, videoExtractionSchema, VIDEO_CLIP_SEC, type Candidate, type CapabilityType, type Extraction, type PilotExtraction } from "./card";
+import {
+  assertNotCancelled, coded, focusOf, identificationStep, labelOf, loadOwnerCardChoice, loadRunChoice, recordCandidates, recordIdentified,
+  recordSubjectCount, reuseIdentification
+} from "./identify";
 import { embedMaterialDocument, embedMaterialQuery } from "./material-embedding";
 import { fetchYouTubeMeta } from "./material/youtube";
 import { prepareMaterial, type Material, type MaterialDeps } from "./material";
@@ -192,12 +196,14 @@ export interface CaptureRow {
   member_id: string; dedupe_key: string;
   /** The member's image caption (AJ-1851); null when none. */
   note?: string | null;
+  /** Where the capture came in (web / telegram / import); only web screenshots may ask which subject is meant (AJ-1853). */
+  source?: string;
 }
 
 /** The capture being analysed; throws a CAPTURE_NOT_FOUND-coded error when it is gone. */
 export async function loadCapture(pool: Pick<Pool, "query">, captureId: string): Promise<CaptureRow> {
   const capture = (await pool.query<CaptureRow>(
-    "SELECT kind, object_key, mime_type, text, url, member_id, dedupe_key, note FROM caphub_v2.captures WHERE id = $1", [captureId])).rows[0];
+    "SELECT kind, object_key, mime_type, text, url, member_id, dedupe_key, note, source FROM caphub_v2.captures WHERE id = $1", [captureId])).rows[0];
   if (!capture) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
   return capture;
 }
@@ -282,10 +288,46 @@ export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: Abor
   const capture = await loadCapture(deps.pool, lease.captureId);
   const prepared = await loadMaterial(deps, capture, signal);
   const budget = budgetFor(prepared);
-  const { material, extraction, videoFailed } = await extractMaterial(deps, lease.runId, prepared, budget, signal);
 
-  const search = await runSearch(deps, lease.runId, searchQuery(extraction, material), budget, signal);
-  const similarSeed = extraction?.what ?? (material.kind === "text" ? material.text
+  // AJ-1853: a screenshot sent from the web may stop to ask which of several subjects is meant,
+  // and is identified with the owner's note. Telegram captures have no choice UI and keep the
+  // plain vision step.
+  const webImage = capture.kind === "image" && capture.source === "web";
+  // A rerun of an existing card keeps the subject chosen for it and never stops to ask again.
+  const cardChoice = webImage ? await loadOwnerCardChoice(deps.pool, lease.captureId) : { hasCard: false, choice: null };
+  const choice = webImage ? (await loadRunChoice(deps.pool, lease.runId)) ?? cardChoice.choice : null;
+  let focus: Candidate | null = choice;
+  let material: Material;
+  let extraction: Extraction | null;
+  let videoFailed = false;
+  if (webImage) {
+    const reused = choice ? await reuseIdentification(deps.pool, lease.runId, lease.captureId) : null;
+    if (reused) {
+      material = prepared;
+      extraction = reused;
+    } else {
+      ({ material, extraction } = await extractMaterial(deps, lease.runId, prepared, budget, signal, identificationStep(capture.note ?? null)));
+    }
+    if (!choice && extraction) {
+      const picked = focusOf(extraction as PilotExtraction);
+      if (picked.needsChoice && !cardChoice.hasCard) {
+        await withLeaseTransaction(deps.pool, lease, signal, (db) => recordCandidates(db, lease.runId, lease.captureId, picked.candidates));
+        throw coded("NEEDS_CHOICE");
+      }
+      if (picked.candidates.length >= 2) await recordSubjectCount(deps.pool, lease.captureId, picked.candidates.length);
+      focus = picked.focus;
+    }
+  } else {
+    ({ material, extraction, videoFailed } = await extractMaterial(deps, lease.runId, prepared, budget, signal));
+  }
+  const label = labelOf(focus, extraction);
+  if (label) await recordIdentified(deps.pool, lease.runId, label);
+  await assertNotCancelled(deps.pool, lease.runId);
+
+  const query = focus ? `${focus.name} ${focus.hint}`.trim().slice(0, 400) : searchQuery(extraction, material);
+  const search = await runSearch(deps, lease.runId, query, budget, signal);
+  await assertNotCancelled(deps.pool, lease.runId);
+  const similarSeed = focus ? `${focus.name} ${focus.hint}`.trim() : extraction?.what ?? (material.kind === "text" ? material.text
     : material.kind === "url" ? material.text ?? material.url
     : material.kind === "video" ? material.meta?.title ?? material.url : "");
   const [existing, existingTags, scenarios, pinnedSuggestion] = await Promise.all([
@@ -308,7 +350,7 @@ export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: Abor
   const pinnedType = pinnedSuggestion?.type;
   const card = await runStructured({
     pool: deps.pool, runId: lease.runId, step: "reason", call: deps.reason,
-    prompt: reasonPrompt({ material, extraction, sources: search.sources, similar, existingTags, scenarios, pinnedType, pinnedUsage: pinnedSuggestion?.usage }),
+    prompt: reasonPrompt({ material, extraction, sources: search.sources, similar, existingTags, scenarios, pinnedType, pinnedUsage: pinnedSuggestion?.usage, focus }),
     schemaName: "capability_card", schema: cardSchemaFor(scenarios.map((s) => s.slug), pinnedSuggestion ?? undefined, overlapCandidates),
     budget, timeoutMs: TIMEOUTS.reason, signal
   });
@@ -324,6 +366,7 @@ export async function runPipeline(deps: PipelineDeps, lease: Lease, signal: Abor
     : decideVerdict(card, deps.threshold, { count: found.prompts.length, unresolved: found.unresolved });
   // The card and its tag counts are saved atomically: a failing tag bump must not leave a kept card behind.
   const stored = await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
+    await assertNotCancelled(db, lease.runId);
     const row = await upsertCapability(db, {
       captureId: lease.captureId, runId: lease.runId, card, verdict: decision.verdict, verdictBy: decision.by,
       prompts: found.prompts, promptUnresolved: found.unresolved, signal

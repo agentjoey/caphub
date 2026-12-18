@@ -7,7 +7,7 @@ import { runStateLabel, verdictLabel, errorLabel } from "../../lib/library/label
 import { format, getDict, type Locale } from "../../lib/i18n";
 import { pipelineStages } from "../../lib/captures/stage";
 import { CapturePreview } from "../../components/capability/capture-preview";
-import { rerunAction } from "../actions";
+import { chooseCandidateAction, rerunAction, stopRunAction } from "../actions";
 
 /** How long a just-finished row keeps its "arrived" highlight (the CSS fade runs a little shorter). */
 const ARRIVED_MS = 1600;
@@ -26,6 +26,13 @@ function StageList({ item, locale }: { item: RecentCapture; locale: Locale }) {
       ))}
     </ol>
   );
+}
+
+/** The candidates of a NEEDS_CHOICE run, read defensively from jsonb. */
+function readCandidates(value: unknown): Array<{ name: string; hint: string }> {
+  return (Array.isArray(value) ? value : [])
+    .map((c) => ({ name: typeof c?.name === "string" ? c.name : "", hint: typeof c?.hint === "string" ? c.hint : "" }))
+    .filter((c) => c.name !== "");
 }
 
 function fallbackTitle(item: RecentCapture, fallback: string): string {
@@ -59,26 +66,43 @@ export function RecentRow({ item, relativeTime, locale = "zh" }: { item: RecentC
     return () => window.clearTimeout(timer);
   }, [item.runState]);
 
-  async function rerun() {
+  async function act(run: () => Promise<{ ok: boolean; message?: string }>, failed: string) {
     setPending(true);
     setMessage(null);
     try {
-      const result = await rerunAction(item.id);
-      if (!result.ok) setMessage(result.message);
+      const result = await run();
+      if (!result.ok) setMessage(result.message ?? failed);
     } catch {
-      setMessage(dict.rerunFailed);
+      setMessage(failed);
     } finally {
       setPending(false);
     }
   }
+  const rerun = () => act(() => rerunAction(item.id), dict.rerunFailed);
+
+  // AJ-1853: what the analysis identified, a choice between several subjects, a stop.
+  const needsChoice = item.runState === "failed" && item.errorCode === "NEEDS_CHOICE";
+  const stopped = item.runState === "failed" && item.errorCode === "CANCELLED";
+  const otherFailure = item.runState === "failed" && !needsChoice && !stopped;
+  const inFlight = item.runState === "queued" || item.runState === "running";
+  const candidates = needsChoice ? readCandidates(item.candidates) : [];
+  // Only web screenshots: other sources have no choice / stop flow, and their label is a sentence.
+  const webImage = item.source === "web" && item.kind === "image";
+  const showIdentified = webImage && !item.title && !!item.identifiedLabel && (inFlight || stopped);
+  const canStop = webImage && item.runState === "running" && !!item.identifiedLabel && !!item.runId && !item.okSteps.includes("reason");
 
   return (
     <div className="list-row" data-arrived={arrived ? "" : undefined}>
       <CapturePreview capture={{ kind: item.kind, objectKey: item.objectKey, thumbKey: item.thumbKey, text: item.text, url: item.url }} size="thumb" locale={locale} />
       <div>
-        <div className="list-row__title">{fallbackTitle(item, dict.fallbackTitle)}</div>
+        {showIdentified && <div className="list-row__kicker">{dict.identified}</div>}
+        <div className="list-row__title">{showIdentified ? item.identifiedLabel : fallbackTitle(item, dict.fallbackTitle)}</div>
         <div className="list-row__meta">
-          {item.runState && (
+          {needsChoice ? (
+            <span className="badge badge--pending">{dict.choiceBadge}</span>
+          ) : stopped ? (
+            <span className="badge">{dict.stoppedBadge}</span>
+          ) : item.runState && (
             <span className="badge">
               {item.runState === "queued" && <span className="live-dot" aria-hidden="true" />}
               {runStateLabel(item.runState, locale)}
@@ -92,22 +116,59 @@ export function RecentRow({ item, relativeTime, locale = "zh" }: { item: RecentC
           )}
           <span>{relativeTime}</span>
         </div>
-        {item.runState === "failed" && (
+        {otherFailure && (
           <div className="list-row__meta">
             <span>{errorLabel(item.errorCode, locale)}</span>
             <button type="button" className="btn" onClick={rerun} disabled={pending}>{pending ? dict.rerunning : dict.rerun}</button>
-            {message && <span className="inline-error">{message}</span>}
           </div>
         )}
+        {needsChoice && item.runId && candidates.length > 0 && (
+          <div className="list-row__choice">
+            <p id={`choose-${item.id}`}>{dict.choosePrompt}</p>
+            <ul aria-labelledby={`choose-${item.id}`}>
+              {candidates.map((c, index) => (
+                <li key={`${index}-${c.name}`}>
+                  <button type="button" className="btn" title={c.hint || undefined} disabled={pending}
+                    onClick={() => act(() => chooseCandidateAction(item.runId as string, index), dict.actionFailed)}>
+                    {c.name}
+                  </button>
+                </li>
+              ))}
+              <li>
+                <button type="button" className="btn btn--quiet" disabled={pending}
+                  onClick={() => act(() => chooseCandidateAction(item.runId as string, "none"), dict.actionFailed)}>
+                  {dict.chooseNone}
+                </button>
+              </li>
+            </ul>
+          </div>
+        )}
+        {stopped && (
+          <>
+            <div className="list-row__meta">
+              <button type="button" className="btn" onClick={rerun} disabled={pending}>{pending ? dict.rerunning : dict.rerun}</button>
+            </div>
+            <p className="list-row__hint">{dict.stoppedHint}</p>
+          </>
+        )}
+        {message && <p className="inline-error" role="alert">{message}</p>}
       </div>
-      {item.capabilityId && !item.deleted && (
-        <Link
-          className="btn"
-          href={item.verdict === "pending" ? `/review#${item.capabilityId}` : `/library/${item.capabilityId}`}
-        >
-          {dict.view}
-        </Link>
-      )}
+      <div className="list-row__actions">
+        {canStop && (
+          <button type="button" className="btn" disabled={pending || item.cancelRequested}
+            onClick={() => act(() => stopRunAction(item.runId as string), dict.actionFailed)}>
+            {item.cancelRequested ? dict.stopRequested : pending ? dict.stopping : dict.stop}
+          </button>
+        )}
+        {item.capabilityId && !item.deleted && (
+          <Link
+            className="btn"
+            href={item.verdict === "pending" ? `/review#${item.capabilityId}` : `/library/${item.capabilityId}`}
+          >
+            {dict.view}
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

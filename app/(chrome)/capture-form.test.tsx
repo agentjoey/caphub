@@ -21,12 +21,40 @@ function pngFile(name = "shot.png") {
 }
 
 describe("CaptureForm", () => {
-  it("disables the link and text inputs once an image is chosen", () => {
+  it("with an image, disables the link and turns the text box into the note (AJ-1853)", () => {
     render(<CaptureForm />);
     const input = screen.getByLabelText("截图文件") as HTMLInputElement;
     fireEvent.change(input, { target: { files: [pngFile()] } });
     expect((screen.getByLabelText(/^链接\s/) as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText(/^文字\s/) as HTMLInputElement).disabled).toBe(true);
+    const note = screen.getByLabelText(/^说明（可选）/) as HTMLTextAreaElement;
+    expect(note.disabled).toBe(false);
+    expect(note.maxLength).toBe(1000);
+    expect(screen.getByText("问题的回答会出现在卡片页。")).toBeTruthy();
+  });
+
+  it("sends the note with the image, and nothing when it is blank", async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, json: async () => ({ captureId: "cap_1", kind: "image", duplicate: false }) });
+    render(<CaptureForm />);
+    fireEvent.change(screen.getByLabelText("截图文件"), { target: { files: [pngFile()] } });
+    fireEvent.change(screen.getByLabelText(/^说明（可选）/), { target: { value: "  第三个能免费用吗 " } });
+    fireEvent.click(screen.getByRole("button", { name: "投递" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const body = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body as FormData;
+    expect(body.get("note")).toBe("第三个能免费用吗");
+    expect(body.get("text")).toBeNull();
+    expect(body.get("file")).toBeInstanceOf(File);
+
+    fireEvent.change(screen.getByLabelText("截图文件"), { target: { files: [pngFile()] } });
+    fireEvent.click(screen.getByRole("button", { name: "投递" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(((fetch as ReturnType<typeof vi.fn>).mock.calls[1][1].body as FormData).get("note")).toBeNull();
+  });
+
+  it("blocks submit when a note typed before choosing the image is over 1000 characters", () => {
+    render(<CaptureForm />);
+    fireEvent.change(screen.getByLabelText(/^文字\s/), { target: { value: "问".repeat(1001) } });
+    fireEvent.change(screen.getByLabelText("截图文件"), { target: { files: [pngFile()] } });
+    expect(screen.getByRole("button", { name: "说明最多 1,000 字" })).toHaveProperty("disabled", true);
   });
 
   it("blocks submit and warns when both link and text are filled", () => {
