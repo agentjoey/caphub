@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { NO_OVERLAP } from "../../../../lib/analysis/card";
 import { loadScenarios } from "../../../../lib/analysis/scenarios";
 import { AnalysisDetails } from "../../../../components/capability/analysis-details";
+import { CardQuestions } from "../../../../components/capability/card-questions";
+import { listCardQuestions } from "../../../../lib/members/questions";
 import { CollapsedCapturePreview } from "../../../../components/capability/capture-preview";
 import { DeepAnalysisSection } from "../../../../components/capability/deep-analysis";
 import { OpenQuestions } from "../../../../components/capability/open-questions";
@@ -36,7 +38,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const { pool } = getRuntime();
   const locale = await getLocale();
   const dict = getDict(locale);
-  const [detail, scenarios] = await Promise.all([getCapabilityDetail(pool, id), loadScenarios(pool)]);
+  const [detail, scenarios, questions] = await Promise.all([getCapabilityDetail(pool, id), loadScenarios(pool), listCardQuestions(pool, id)]);
   if (!detail || detail.deletedAt) notFound();
   // Pending cards live on /review, not in the library — send the viewer there instead of
   // rendering a library detail page for a card that hasn't been decided yet. redirect() throws,
@@ -84,7 +86,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   // Background work this page reports on (a rerun, a deep analysis, a DeepSeek re-review): keep
   // re-rendering while any of it is in flight, so its result replaces the "refresh later" notice.
   const inFlight = (state: string | null) => state === "queued" || state === "running";
-  const watching = inFlight(detail.runState) || inFlight(detail.deepRunState) || Boolean(detail.reviewRequestedAt);
+  const questionWaiting = questions.some((q) => q.state === "waiting" || q.state === "pending" || q.state === "running");
+  const watching = inFlight(detail.runState) || inFlight(detail.deepRunState) || Boolean(detail.reviewRequestedAt) || questionWaiting;
 
   return (
     <div>
@@ -179,6 +182,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               )}
             </section>
           )}
+          <CardQuestions
+            capabilityId={detail.id}
+            questions={questions.map((q) => ({ ...q, answeredAtLabel: q.answeredAt ? formatDateTime(q.answeredAt, locale) : null }))}
+            locale={locale}
+          />
         </div>
         {/* Record column: one sheet, its parts divided by hairlines (each component still renders
             its own .panel; the aside flattens them). */}

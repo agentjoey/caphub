@@ -39,6 +39,8 @@ export const dictZh = {
       CAPTURE_NOT_FOUND: "投递记录不存在",
       INVALID_IMAGE: "图片无法解析",
       INTERNAL: "内部错误",
+      NEEDS_CHOICE: "等你选",
+      CANCELLED: "已停止",
       fallback: "分析失败（{code}）"
     }
   },
@@ -74,6 +76,11 @@ export const dictZh = {
     textLabel: "文字",
     textLimit: "/ 4,000",
     textPlaceholder: "粘贴一段 prompt、经验或说明……",
+    noteLabel: "说明（可选）",
+    noteLimit: "/ 1,000",
+    notePlaceholder: "想核实图里哪一个，或者想问什么。例如：第三个能免费用吗",
+    noteDescription: "问题的回答会出现在卡片页。",
+    noteTooLong: "说明最多 1,000 字",
     submitting: "投递中…",
     bothFilledWarning: "链接和文字请只填一项",
     submit: "投递",
@@ -94,7 +101,17 @@ export const dictZh = {
     deletedBadge: "已删除",
     view: "查看",
     stages: { read: "看图", watch: "看片", search: "搜索", reason: "分析", verdict: "裁决" },
-    stagesAria: "分析中：第 {n} 步，共 {total} 步，{stage}"
+    stagesAria: "分析中：第 {n} 步，共 {total} 步，{stage}",
+    identified: "认出来是",
+    stop: "不是这个",
+    stopping: "停止中…",
+    stopRequested: "停止中",
+    choosePrompt: "图里有好几个，选一个核实：",
+    chooseNone: "都不是",
+    choiceBadge: "等你选",
+    stoppedBadge: "已停止",
+    stoppedHint: "在说明里写清楚想核实哪个，再投一次；或者重跑。",
+    actionFailed: "操作失败，请稍后再试。"
   },
   review: {
     title: "Review",
@@ -135,6 +152,16 @@ export const dictZh = {
     moreFooter: "还有 {count} 张 · 下一页"
   },
   detail: {
+    askTitle: "问这张卡",
+    askPlaceholder: "比如：怎么装？要钱吗？和 X 比呢？",
+    askLabel: "问题",
+    askSubmit: "提问",
+    askSubmitting: "提问中…",
+    askPending: "正在查…",
+    askFailedAnswer: "没能回答这个问题，可以再问一次。",
+    askFromNote: "投递时问的",
+    askDelete: "删除",
+    askError: "提问失败，请稍后再试。",
     points: "要点",
     actionsTitle: "操作",
     archiveAria: "档案与操作",
@@ -376,6 +403,10 @@ export const dictZh = {
     overlapTargetInvalid: "比对结果中的卡片编号不合法",
     overlapTargetAlreadyRetired: "对方卡片已被标记为失效或替代，无需重复处理",
     deepNotKept: "只有已保留的卡片可以深度分析",
-    deepAlreadyQueued: "深度分析已在排队或进行中"
+    deepAlreadyQueued: "深度分析已在排队或进行中",
+    choiceStale: "这一条已经处理过了，刷新看看",
+    stopTooLate: "已经在写卡片了，停不下来",
+    questionInvalid: "问题不能为空，最多 1000 字",
+    questionNotFound: "这条问答已经不在了"
   }
 } as const;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  answerQuestion, claimQuestion, countQuestionsToday, createCaptionQuestion, createReplyQuestion, findReplyTarget,
+  answerQuestion, claimQuestion, countQuestionsToday, createCaptionQuestion, createReplyQuestion, createWebQuestion, deleteOwnerQuestion,
+  findReplyTarget, listCardQuestions,
   questionPrompt, runQuestionTick, type QuestionDeps, type QuestionRow
 } from "./questions";
 
@@ -40,8 +41,9 @@ function call(values: unknown[]) {
 }
 
 const signal = () => new AbortController().signal;
-const REPLY: QuestionRow = { id: "qst_1", memberId: "mem_a", captureId: null, itemId: "itm_1", source: "reply", question: "免费吗" };
-const CAPTION: QuestionRow = { id: "qst_2", memberId: "mem_a", captureId: "cap_1", itemId: null, source: "caption", question: "第三个" };
+const REPLY: QuestionRow = { id: "qst_1", memberId: "mem_a", captureId: null, itemId: "itm_1", capabilityId: null, source: "reply", question: "免费吗" };
+const CAPTION: QuestionRow = { id: "qst_2", memberId: "mem_a", captureId: "cap_1", itemId: null, capabilityId: null, source: "caption", question: "第三个" };
+const WEB: QuestionRow = { id: "qst_3", memberId: "mem_owner", captureId: null, itemId: null, capabilityId: "cab_1", source: "web", question: "怎么装" };
 const finishCall = (calls: Call[]) => calls.find((c) => c.text.includes("SET state = $3"));
 
 describe("question rows", () => {
@@ -139,7 +141,7 @@ describe("answerQuestion", () => {
     expect(await answerQuestion({ pool, call: model.call } as QuestionDeps, REPLY, signal())).toBe("answered");
     expect(model.prompts[0]).toContain("\"license\":\"MIT\"");
     expect(model.prompts[0]).toContain("用户回复这张卡片问：\n免费吗");
-    expect(finishCall(calls)!.values).toEqual(["mem_a", "qst_1", "answered", "itm_1", "MIT 开源，免费。", 10, 5]);
+    expect(finishCall(calls)!.values).toEqual(["mem_a", "qst_1", "answered", "itm_1", "MIT 开源，免费。", 10, 5, null]);
     expect(finishCall(calls)!.text).toContain("state = 'running'");
   });
 
@@ -174,7 +176,7 @@ describe("answerQuestion", () => {
     const logs: unknown[] = [];
     expect(await answerQuestion({ pool, call: model.call, log: (o) => logs.push(o) }, REPLY, signal())).toBe("failed");
     expect(model.prompts).toHaveLength(2);
-    expect(finishCall(calls)!.values.slice(2)).toEqual(["failed", "itm_1", null, 20, 10]);
+    expect(finishCall(calls)!.values.slice(2)).toEqual(["failed", "itm_1", null, 20, 10, null]);
     expect(logs).toHaveLength(1);
 
     const second = withProfile();
@@ -199,5 +201,66 @@ describe("runQuestionTick", () => {
     expect(await runQuestionTick({ pool: fakePool().pool, call: model.call }, signal())).toBe("idle");
     const busy = fakePool((t) => (t.includes("RETURNING id") ? [REPLY] : t.includes("e.card -> 'public_card'") ? [PROFILE] : []));
     expect(await runQuestionTick({ pool: busy.pool, call: model.call }, signal())).toBe("processed");
+  });
+});
+
+describe("owner questions (AJ-1853)", () => {
+  const OWNER_PROFILE = { ...PROFILE, playbook: { kind: "integrate", install: ["npm i widget"] }, deep_analysis: { verdict: "值得用" } };
+
+  it("a web question is pending at once, on the owner's card, with no chat", async () => {
+    const { pool, calls } = fakePool();
+    const id = await createWebQuestion(pool, { capabilityId: "cab_1", question: " 怎么装 " });
+    expect(id).toMatch(/^qst_/);
+    expect(calls[0].text).toContain("'web', $4, 'pending'");
+    expect(calls[0].values).toEqual([id, "mem_owner", "cab_1", "怎么装"]);
+  });
+
+  it("an owner caption has no chat", async () => {
+    const { pool, calls } = fakePool();
+    await createCaptionQuestion(pool, { memberId: "mem_owner", captureId: "cap_w", question: "第三个能免费用吗", chatId: null });
+    expect(calls[1].values.at(-1)).toBeNull();
+  });
+
+  it("answers from the owner's own card (playbook and deep analysis included) and records the card", async () => {
+    const { pool, calls } = fakePool((t) => (t.includes("FROM caphub_v2.capabilities cb") ? [OWNER_PROFILE] : []));
+    const model = call([{ is_question: true, answer: "npm i widget" }]);
+    expect(await answerQuestion({ pool, call: model.call }, WEB, signal())).toBe("answered");
+    expect(model.prompts[0]).toContain("npm i widget");
+    expect(model.prompts[0]).toContain("值得用");
+    expect(model.prompts[0]).toContain("在这张卡片的页面上问");
+    const profileQuery = calls.find((c) => c.text.includes("FROM caphub_v2.capabilities cb"))!;
+    expect(profileQuery.values).toEqual(["cab_1", "mem_owner"]);
+    expect(profileQuery.text).toContain("cb.deleted_at IS NULL");
+    expect(finishCall(calls)!.values.slice(2)).toEqual(["answered", null, "npm i widget", 10, 5, "cab_1"]);
+    // Never the pilot path's entity lookup.
+    expect(calls.some((c) => c.text.includes("FROM caphub_v2.member_items"))).toBe(false);
+  });
+
+  it("an owner caption finds the card its capture produced; no card means skipped", async () => {
+    const found = fakePool((t) => {
+      if (t.startsWith("SELECT id FROM caphub_v2.capabilities WHERE capture_id")) return [{ id: "cab_9" }];
+      if (t.includes("FROM caphub_v2.capabilities cb")) return [OWNER_PROFILE];
+      return [];
+    });
+    const caption = { ...CAPTION, memberId: "mem_owner", captureId: "cap_w" };
+    expect(await answerQuestion({ pool: found.pool, call: call([{ is_question: true, answer: "可以" }]).call }, caption, signal())).toBe("answered");
+    expect(finishCall(found.calls)!.values.at(-1)).toBe("cab_9");
+    const none = fakePool();
+    expect(await answerQuestion({ pool: none.pool, call: call([]).call }, caption, signal())).toBe("skipped");
+  });
+
+  it("a web question on a deleted card fails", async () => {
+    expect(await answerQuestion({ pool: fakePool().pool, call: call([]).call }, WEB, signal())).toBe("failed");
+  });
+
+  it("lists the card's questions (asked on the page or in the screenshot's note) and deletes only the owner's", async () => {
+    const { pool, calls } = fakePool(() => []);
+    await listCardQuestions(pool, "cab_1");
+    expect(calls[0].text).toContain("q.capability_id = $1");
+    expect(calls[0].text).toContain("q.source = 'caption' AND q.capture_id = (SELECT capture_id FROM caphub_v2.capabilities WHERE id = $1)");
+    expect(calls[0].text).toContain("q.state <> 'skipped'");
+    expect(calls[0].values).toEqual(["cab_1", "mem_owner"]);
+    await deleteOwnerQuestion(pool, "qst_3");
+    expect(calls[1].values).toEqual(["qst_3", "mem_owner"]);
   });
 });

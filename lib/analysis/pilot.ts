@@ -7,13 +7,14 @@ import { withLeaseTransaction, type Lease } from "../queue/runs";
 import { jsonStringifyStripNul } from "../text/sanitize";
 import type { RunBudget } from "./budget";
 import { fetchCanonical, type CanonicalResult } from "./canonical";
-import { candidateSchema, finalizeSourceFacts, normalizeCandidates, pilotExtractionSchema, type Candidate, type Extraction, type PilotExtraction, type SourceFacts } from "./card";
+import { finalizeSourceFacts, type Candidate, type Extraction, type PilotExtraction, type SourceFacts } from "./card";
+import { assertNotCancelled, coded, focusOf, identificationStep, labelOf, loadRunChoice, recordCandidates, recordIdentified, recordSubjectCount, reuseIdentification } from "./identify";
 import { embeddingText } from "./embedding";
 import { mergeSourceFacts } from "./enrich";
 import type { Material } from "./material";
 import { budgetFor, extractMaterial, loadCapture, loadMaterial, runSearch, TIMEOUTS, type CaptureRow, type PipelineDeps } from "./pipeline";
 import { collectPrompts } from "./prompt-locate";
-import { pilotReasonPrompt, pilotVisionPrompt, searchQuery } from "./prompts";
+import { pilotReasonPrompt, searchQuery } from "./prompts";
 import { loadScenarios, pilotCardSchemaFor } from "./scenarios";
 import { runStructured, withTimeout } from "./structured";
 
@@ -35,9 +36,6 @@ export interface PilotDeps extends PipelineDeps {
    */
   onIdentified?: (event: { captureId: string; runId: string; label: string }) => Promise<void>;
 }
-
-/** Longest label passed to {@link PilotDeps.onIdentified}. */
-const IDENTIFIED_LABEL_MAX = 80;
 
 export interface PilotResult { entityId: string; itemId: string; method: MatchMethod }
 
@@ -76,53 +74,6 @@ function newEntityAnchors(
   ])];
 }
 
-function coded(code: string): Error {
-  return Object.assign(new Error(code), { code });
-}
-
-/**
- * AJ-1850: ends the run with CANCELLED when the member pressed 不是这个 on the "identified" message.
- * Also checked inside the final write transaction (after the lease lock on the run row), so a stop
- * accepted while the reason step ran still keeps the card out of the member's collection.
- */
-async function assertNotCancelled(db: Pick<PoolClient, "query">, runId: string): Promise<void> {
-  const { rows } = await db.query<{ cancel_requested: boolean }>(
-    "SELECT cancel_requested FROM caphub_v2.analysis_runs WHERE id = $1", [runId]);
-  if (rows[0]?.cancel_requested === true) throw coded("CANCELLED");
-}
-
-/**
- * A choice run (AJ-1849) reuses the capture's latest successful identification instead of
- * paying for another vision call; null when there is none or it no longer parses.
- */
-async function loadLatestIdentification(deps: PilotDeps, captureId: string): Promise<PilotExtraction | null> {
-  const { rows } = await deps.pool.query<{ output: unknown }>(
-    `SELECT s.output FROM caphub_v2.analysis_steps s
-       JOIN caphub_v2.analysis_runs r ON r.id = s.run_id
-      WHERE r.capture_id = $1 AND s.step = 'vision' AND s.ok
-      ORDER BY s.id DESC LIMIT 1`,
-    [captureId]
-  );
-  const parsed = pilotExtractionSchema.safeParse(rows[0]?.output);
-  return parsed.success ? parsed.data : null;
-}
-
-/** The focus an identification implies: the noted candidate among several, else none. */
-function focusOf(extraction: PilotExtraction): { candidates: Candidate[]; focus: Candidate | null; needsChoice: boolean } {
-  const candidates = normalizeCandidates(extraction.candidates);
-  const { focus } = extraction;
-  if (candidates.length < 2) return { candidates, focus: null, needsChoice: false };
-  if (focus !== null && focus >= 0 && focus < candidates.length) return { candidates, focus: candidates[focus], needsChoice: false };
-  return { candidates, focus: null, needsChoice: true };
-}
-
-function labelOf(focus: Candidate | null, extraction: Extraction | null): string {
-  const pilot = extraction as Partial<PilotExtraction> | null;
-  const label = (focus?.name ?? (pilot?.subject?.trim() || extraction?.what || "")).trim();
-  const chars = Array.from(label);
-  return chars.length > IDENTIFIED_LABEL_MAX ? `${chars.slice(0, IDENTIFIED_LABEL_MAX).join("")}…` : label;
-}
-
 /**
  * Analysis for a pilot member's capture (A1-2, spec section 2): exact match → identification →
  * anchor match → optional vector match → reuse the hit entity; on a miss, search + reason with
@@ -132,12 +83,11 @@ function labelOf(focus: Candidate | null, extraction: Extraction | null): string
  */
 export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: AbortSignal): Promise<PilotResult> {
   const capture = await loadCapture(deps.pool, lease.captureId);
-  const run = (await deps.pool.query<{ force_new: boolean; reject_entity_id: string | null; choice: unknown }>(
-    "SELECT force_new, reject_entity_id, choice FROM caphub_v2.analysis_runs WHERE id = $1", [lease.runId])).rows[0];
+  const run = (await deps.pool.query<{ force_new: boolean; reject_entity_id: string | null }>(
+    "SELECT force_new, reject_entity_id FROM caphub_v2.analysis_runs WHERE id = $1", [lease.runId])).rows[0];
   const forceNew = run?.force_new === true;
   // AJ-1849: the member picked one subject of a multi-subject image.
-  const pickedChoice = run?.choice != null ? candidateSchema.safeParse(run.choice) : null;
-  const choice: Candidate | null = pickedChoice?.success ? pickedChoice.data : null;
+  const choice = await loadRunChoice(deps.pool, lease.runId);
   // A forced re-run skips every entity this member has rejected for this capture, not just the last.
   let excludeEntityIds: string[] = [];
   if (forceNew) {
@@ -167,14 +117,11 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
     if (capture.kind === "image") {
       material = await loadMaterial(deps, capture, signal);
       budget = budgetFor(material);
-      const reused = choice ? await loadLatestIdentification(deps, lease.captureId) : null;
+      const reused = choice ? await reuseIdentification(deps.pool, lease.runId, lease.captureId) : null;
       if (reused) {
         extraction = reused;
       } else {
-        const note = capture.note ?? null;
-        ({ material, extraction } = await extractMaterial(deps, lease.runId, material, budget, signal, {
-          prompt: (ocrText) => pilotVisionPrompt(ocrText, note), schemaName: "pilot_extraction", schema: pilotExtractionSchema
-        }));
+        ({ material, extraction } = await extractMaterial(deps, lease.runId, material, budget, signal, identificationStep(capture.note ?? null)));
       }
       extracted = true;
       if (!choice && extraction) {
@@ -182,16 +129,12 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
         if (picked.needsChoice) {
           // AJ-1849: several subjects side by side and no note pointing at one: ask the member
           // before any matching or analysis. The candidates go with the run for the choice buttons.
-          await withLeaseTransaction(deps.pool, lease, signal, async (db) => {
-            await db.query("UPDATE caphub_v2.analysis_runs SET candidates = $2::jsonb WHERE id = $1",
-              [lease.runId, jsonStringifyStripNul(picked.candidates)]);
-            await db.query("UPDATE caphub_v2.captures SET subject_count = $2 WHERE id = $1", [lease.captureId, picked.candidates.length]);
-          });
+          await withLeaseTransaction(deps.pool, lease, signal, (db) => recordCandidates(db, lease.runId, lease.captureId, picked.candidates));
           throw coded("NEEDS_CHOICE");
         }
         if (picked.candidates.length >= 2) {
           // A note picked one of several: the image still stays out of other members' exact matches.
-          await deps.pool.query("UPDATE caphub_v2.captures SET subject_count = $2 WHERE id = $1", [lease.captureId, picked.candidates.length]);
+          await recordSubjectCount(deps.pool, lease.captureId, picked.candidates.length);
         }
         focus = picked.focus;
       }
@@ -279,6 +222,7 @@ export async function runPilotPipeline(deps: PilotDeps, lease: Lease, signal: Ab
 
   // AJ-1850: say what was identified before the slow part, and honour a stop pressed on it.
   const label = labelOf(focus, extraction);
+  if (label) await recordIdentified(deps.pool, lease.runId, label);
   if (label && deps.onIdentified) {
     try {
       await deps.onIdentified({ captureId: lease.captureId, runId: lease.runId, label });

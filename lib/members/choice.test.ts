@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseCandidate, requestCancel } from "./choice";
+import { chooseCandidate, declineChoice, requestCancel } from "./choice";
 
 type Call = { text: string; values: unknown[] };
 
@@ -65,5 +65,16 @@ describe("requestCancel", () => {
   it("finished when the run exists but is done; not-found otherwise", async () => {
     expect(await requestCancel(fakePool({ exists: true }).pool, "mem_a", "run_1")).toBe("finished");
     expect(await requestCancel(fakePool().pool, "mem_a", "run_1")).toBe("not-found");
+  });
+});
+
+describe("declineChoice (AJ-1853)", () => {
+  it("marks only the member's NEEDS_CHOICE run as CANCELLED", async () => {
+    const { pool, calls } = fakePool();
+    await declineChoice(pool, "mem_owner", "run_1");
+    expect(calls[0].text).toContain("SET error_code = 'CANCELLED'");
+    expect(calls[0].text).toContain("ar.error_code = 'NEEDS_CHOICE'");
+    expect(calls[0].text).toContain("c.member_id = $2");
+    expect(calls[0].values).toEqual(["run_1", "mem_owner"]);
   });
 });

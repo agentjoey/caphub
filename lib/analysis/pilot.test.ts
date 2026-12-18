@@ -89,6 +89,7 @@ function deps(kind: Kind, opts: {
     if (text.startsWith("SELECT force_new, reject_entity_id")) {
       return { rows: [{ force_new: opts.forceNew ?? false, reject_entity_id: opts.rejectEntityId ?? null, choice: opts.choice ?? null }] };
     }
+    if (text.startsWith("SELECT choice FROM caphub_v2.analysis_runs")) return { rows: [{ choice: opts.choice ?? null }] };
     if (text.startsWith("SELECT cancel_requested")) {
       return { rows: [{ cancel_requested: opts.cancelChecks?.[cancelCheck++] ?? false }] };
     }
@@ -714,6 +715,13 @@ describe("runPilotPipeline", () => {
       const { d } = deps("image", { choice: { name: "Widget", hint: "github.com/acme/widget" }, storedVision: multi, anchorHits: { "github:acme/widget": "ent_a" } });
       await withPng(d);
       expect(await run(d)).toMatchObject({ method: "anchor", entityId: "ent_a" });
+    });
+
+    it("stores the identified label on the run for the web (AJ-1853)", async () => {
+      const { d, sql } = deps("image", { extractionValue: { ...extraction, subject: "Widget 工具" } });
+      await withPng(d);
+      await run(d);
+      expect(find(sql, "SET identified_label = $2")[0].values).toEqual(["run_p", "Widget 工具"]);
     });
 
     it("tells onIdentified the label before the search, and not on a hit", async () => {

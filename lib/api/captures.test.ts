@@ -200,4 +200,24 @@ describe("handleCreateCapture", () => {
     expect(consoleSpy).toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
+
+  it("passes an image's note to submit, trimmed; blank is null; text captures ignore it; over 1000 chars is a 400 (AJ-1853)", async () => {
+    const seen: Array<string | null> = [];
+    const recording = async (input: { kind: string }, note: string | null) => { seen.push(note); return { captureId: "cap_1", runId: "run_1", duplicate: false, kind: input.kind }; };
+    const post = async (fields: Record<string, string | File>) => {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(fields)) form.set(k, v);
+      return handleCreateCapture(new Request("http://l/api/captures", { method: "POST", body: form }), {
+        submit: recording as never, findCapabilityIdByCapture: noCapability, maxUploadBytes: 100
+      });
+    };
+    const png = () => new File([PNG_BYTES], "a.png", { type: "image/png" });
+    expect((await post({ file: png(), note: "  第三个能免费用吗 " })).status).toBe(200);
+    expect((await post({ file: png(), note: "   " })).status).toBe(200);
+    expect((await post({ text: "just notes", note: "ignored" })).status).toBe(200);
+    expect(seen).toEqual(["第三个能免费用吗", null, null]);
+    const long = await post({ file: png(), note: "问".repeat(1001) });
+    expect(long.status).toBe(400);
+    expect(seen).toHaveLength(3);
+  });
 });

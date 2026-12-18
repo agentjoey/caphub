@@ -5,8 +5,12 @@ import type { ImageMime } from "../storage/s3";
 const MIMES = new Set<ImageMime>(["image/png", "image/jpeg", "image/webp"]);
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
+/** Longest note kept with a web screenshot (AJ-1853), same cap as a pilot caption. */
+export const NOTE_MAX_CHARS = 1000;
+
 export interface HandleCreateCaptureDeps {
-  submit(input: CaptureInput): Promise<SubmitResult>;
+  /** `note` is the owner's note on an image (what to verify, or a question); null otherwise. */
+  submit(input: CaptureInput, note: string | null): Promise<SubmitResult>;
   maxUploadBytes: number;
   /** Looks up the id of a (non-deleted) capability card already built for a capture, if any. */
   findCapabilityIdByCapture(captureId: string): Promise<string | null>;
@@ -53,7 +57,9 @@ export async function handleCreateCapture(request: Request, deps: HandleCreateCa
 
   const file = form.get("file");
   const text = form.get("text");
+  const rawNote = form.get("note");
   let input: CaptureInput;
+  let note: string | null = null;
 
   if (file instanceof File && file.size > 0) {
     if (!MIMES.has(file.type as ImageMime)) return Response.json({ error: "unsupported image type" }, { status: 400 });
@@ -64,6 +70,9 @@ export async function handleCreateCapture(request: Request, deps: HandleCreateCa
       return Response.json({ error: "file content does not match declared type" }, { status: 400 });
     }
     input = { source: "web", kind: "image", bytes, mimeType: file.type as ImageMime };
+    const trimmedNote = typeof rawNote === "string" ? rawNote.trim() : "";
+    if (Array.from(trimmedNote).length > NOTE_MAX_CHARS) return Response.json({ error: "note too long" }, { status: 400 });
+    note = trimmedNote === "" ? null : trimmedNote;
   } else if (typeof text === "string" && text.trim()) {
     const trimmed = text.trim();
     input = /^https:\/\/\S+$/.test(trimmed) ? { source: "web", kind: "url", url: trimmed } : { source: "web", kind: "text", text: trimmed };
@@ -72,7 +81,7 @@ export async function handleCreateCapture(request: Request, deps: HandleCreateCa
   }
 
   try {
-    const result = await deps.submit(input);
+    const result = await deps.submit(input, note);
     const capabilityId = result.duplicate ? await deps.findCapabilityIdByCapture(result.captureId) : null;
     return Response.json({ ...result, kind: input.kind, capabilityId });
   } catch (error) {

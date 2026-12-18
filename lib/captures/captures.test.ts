@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { submitCapture, listRecentCaptures } from "./captures";
+import { submitCapture, listRecentCaptures, requeueStoppedCapture } from "./captures";
 import { collectPrompts } from "../analysis/prompt-locate";
 
 function fakePool(existing: { id: string } | null) {
@@ -197,5 +197,22 @@ describe("listRecentCaptures", () => {
     // Only succeeded attempts move the stage on, and only while the run is still running.
     expect(queryText).toMatch(/FILTER \(WHERE s\.ok\)/);
     expect(queryText).toContain("s.run_id = r.id AND r.state = 'running'");
+  });
+});
+
+describe("requeueStoppedCapture (AJ-1853)", () => {
+  it("queues only when the latest run stopped or waits for a choice and there is no live card", async () => {
+    const calls: Array<{ text: string; values: unknown[] }> = [];
+    const pool = { query: async (text: string, values: unknown[]) => { calls.push({ text, values }); return { rows: [{ id: values[0] }] }; } } as never;
+    const id = await requeueStoppedCapture(pool, "cap_1", "mixed");
+    expect(id).toMatch(/^run_/);
+    const text = calls[0].text.replace(/\s+/g, " ");
+    expect(text).toContain("ar.error_code IN ('NEEDS_CHOICE', 'CANCELLED')");
+    expect(text).toContain("ORDER BY ar.created_at DESC LIMIT 1");
+    expect(text).toContain("NOT EXISTS (SELECT 1 FROM caphub_v2.capabilities cb WHERE cb.capture_id = $2 AND cb.deleted_at IS NULL)");
+    expect(text).toContain("ON CONFLICT (capture_id, pipeline) WHERE state IN ('queued','running') AND kind = 'analysis' DO NOTHING");
+    expect(calls[0].values.slice(1)).toEqual(["cap_1", "mixed"]);
+    const none = { query: async () => ({ rows: [] }) } as never;
+    expect(await requeueStoppedCapture(none, "cap_1", "mixed")).toBeNull();
   });
 });

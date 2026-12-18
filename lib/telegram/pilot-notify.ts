@@ -188,7 +188,7 @@ async function selectQuestions(pool: Pool): Promise<QuestionPush[]> {
             q.ask_message_id AS "askMessageId", q.receipt_message_id AS "receiptMessageId", c.telegram_message_id AS "cardMessageId"
        FROM caphub_v2.member_questions q
        LEFT JOIN caphub_v2.captures c ON c.id = q.capture_id AND c.member_id = q.member_id
-      WHERE q.notified_at IS NULL
+      WHERE q.notified_at IS NULL AND q.chat_id IS NOT NULL AND q.member_id <> '${OWNER_MEMBER_ID}'
         AND ((q.source = 'reply' AND q.state IN ('answered','failed'))
           OR (q.source = 'caption' AND q.state = 'answered'
               AND (SELECT ar.notified_at FROM caphub_v2.analysis_runs ar

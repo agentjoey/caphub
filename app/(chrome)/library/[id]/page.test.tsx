@@ -6,6 +6,7 @@ const redirect = vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); })
 vi.mock("next/navigation", () => ({ notFound, redirect }));
 
 const getCapabilityDetail = vi.fn();
+vi.mock("../../../../lib/members/questions", () => ({ listCardQuestions: async () => [] }));
 vi.mock("../../../../lib/library/queries", () => ({ getCapabilityDetail: (...args: unknown[]) => getCapabilityDetail(...args) }));
 
 vi.mock("../../../../lib/analysis/scenarios", () => ({ loadScenarios: async () => [] }));

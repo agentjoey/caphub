@@ -406,6 +406,8 @@ describe("choice, stop and answers (AJ-1849–1852)", () => {
     expect(markAnswered(calls)!.values).toEqual(["mem_a", "qst_1", "71"]);
     const select = calls.find((c) => c.text.includes("FROM caphub_v2.member_questions q"))!.text;
     expect(select).toContain("q.notified_at IS NULL");
+    // Owner questions (web, or a web screenshot's note) never go to Telegram.
+    expect(select).toContain("q.chat_id IS NOT NULL AND q.member_id <> 'mem_owner'");
     expect(select).toContain("ar.notified_at");
   });
 
