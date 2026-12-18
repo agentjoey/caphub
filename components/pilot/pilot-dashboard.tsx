@@ -14,12 +14,21 @@ export function PilotDashboardView({ dashboard, t }: { dashboard: PilotDashboard
           <p className="page-subtitle">{t.subtitle}</p>
         </div>
       </div>
-      <div className="pilot-sections">
-        <PilotOverview overview={dashboard.overview} t={t} />
-        <MemberTable members={dashboard.members} t={t} />
-        <WeeklyTable weeks={dashboard.weeks} memberWeeks={dashboard.memberWeeks} t={t} />
-        <OverlapTable weeks={dashboard.overlapWeeks} rows={dashboard.overlap} t={t} />
-      </div>
+      {dashboard.members.length === 0 ? (
+        // No members means every section is empty: one empty state that says how members
+        // arrive, instead of four panels of dashes (unslop review #16, AJ-1856).
+        <section className="pilot-empty" aria-labelledby="pilot-empty-title">
+          <h2 id="pilot-empty-title">{t.noPilotTitle}</h2>
+          <p>{t.noPilotBody}</p>
+        </section>
+      ) : (
+        <div className="pilot-sections">
+          <PilotOverview overview={dashboard.overview} t={t} />
+          <MemberTable members={dashboard.members} t={t} />
+          <WeeklyTable weeks={dashboard.weeks} memberWeeks={dashboard.memberWeeks} t={t} />
+          <OverlapTable weeks={dashboard.overlapWeeks} rows={dashboard.overlap} t={t} />
+        </div>
+      )}
     </div>
   );
 }

@@ -76,7 +76,7 @@ export default async function Page({
         <div className="library-queues">
           {stats.pending > 0 && (
             <Link className="queue-link queue-link--review" href="/review">
-              {dict.library.pendingStat}<span className="queue-link__count">{stats.pending}</span>
+              {dict.library.pendingStat}
             </Link>
           )}
         </div>

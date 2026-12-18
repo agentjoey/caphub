@@ -31,6 +31,13 @@ const empty: PilotDashboard = {
   overlap: []
 };
 
+// A member registered, nothing submitted yet: every section renders with its own empty line.
+const quiet: PilotDashboard = {
+  ...empty,
+  overview: { ...empty.overview, pilotCount: 1 },
+  members: [{ id: "mem-c", displayName: "Cy", status: "active", registeredAt: new Date("2026-12-01T00:00:00Z"), total: 0, last7: 0, retention: ["pending", "pending", "pending"], hitRate: null }]
+};
+
 const rowsOf = (name: string) => within(screen.getByRole("table", { name })).getAllByRole("row");
 const cells = (row: HTMLElement) => within(row).getAllByRole("cell").map((c) => c.textContent);
 
@@ -47,7 +54,7 @@ describe("PilotDashboardView", () => {
   });
 
   it("shows em dashes, never NaN, when every rate is null, plus the no-eligible note", () => {
-    render(<PilotDashboardView dashboard={empty} t={dictZh.pilot} />);
+    render(<PilotDashboardView dashboard={quiet} t={dictZh.pilot} />);
     const overview = screen.getByRole("region", { name: "概览" });
     expect(overview.textContent).toContain(dictZh.pilot.retentionNone);
     expect(overview.textContent).not.toMatch(/NaN|Infinity/);
@@ -89,13 +96,19 @@ describe("PilotDashboardView", () => {
     expect(within(row).queryByRole("link")).toBeNull();
   });
 
-  it("shows an empty-state line for each section with no rows", () => {
+  it("shows one empty state, and none of the sections, when there are no pilot members", () => {
     render(<PilotDashboardView dashboard={empty} t={dictZh.pilot} />);
-    expect(screen.getByText(dictZh.pilot.membersEmpty)).toBeTruthy();
+    expect(screen.getByRole("region", { name: dictZh.pilot.noPilotTitle })).toBeTruthy();
+    expect(screen.getByText(dictZh.pilot.noPilotBody)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "概览" })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("shows an empty-state line for each section with no rows once there are members", () => {
+    render(<PilotDashboardView dashboard={quiet} t={dictZh.pilot} />);
     expect(screen.getByText(dictZh.pilot.weeklyEmpty)).toBeTruthy();
     expect(screen.getByText(dictZh.pilot.memberWeeksEmpty)).toBeTruthy();
     expect(screen.getByText(dictZh.pilot.overlapEmpty)).toBeTruthy();
-    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("uses the english dictionary and never renders an image", () => {

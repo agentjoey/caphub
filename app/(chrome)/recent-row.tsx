@@ -90,19 +90,26 @@ export function RecentRow({ item, relativeTime, locale = "zh" }: { item: RecentC
   const webImage = item.source === "web" && item.kind === "image";
   const showIdentified = webImage && !item.title && !!item.identifiedLabel && (inFlight || stopped);
   const canStop = webImage && item.runState === "running" && !!item.identifiedLabel && !!item.runId && !item.okSteps.includes("reason");
+  // The title is the row's link (its ::after stretches over the whole row, so the row clicks
+  // through); the buttons inside sit above that layer. Replaces a 查看 button on every row
+  // (unslop review #8, AJ-1856).
+  const href = item.capabilityId && !item.deleted
+    ? (item.verdict === "pending" ? `/review#${item.capabilityId}` : `/library/${item.capabilityId}`)
+    : null;
+  const title = showIdentified ? item.identifiedLabel : fallbackTitle(item, dict.fallbackTitle);
 
   return (
-    <div className="list-row" data-arrived={arrived ? "" : undefined}>
+    <div className="list-row" data-arrived={arrived ? "" : undefined} data-linked={href ? "" : undefined}>
       <CapturePreview capture={{ kind: item.kind, objectKey: item.objectKey, thumbKey: item.thumbKey, text: item.text, url: item.url }} size="thumb" locale={locale} />
       <div>
         {showIdentified && <div className="list-row__kicker">{dict.identified}</div>}
-        <div className="list-row__title">{showIdentified ? item.identifiedLabel : fallbackTitle(item, dict.fallbackTitle)}</div>
+        <div className="list-row__title">{href ? <Link className="list-row__link" href={href}>{title}</Link> : title}</div>
         <div className="list-row__meta">
           {needsChoice ? (
             <span className="badge badge--pending">{dict.choiceBadge}</span>
           ) : stopped ? (
             <span className="badge">{dict.stoppedBadge}</span>
-          ) : item.runState && (
+          ) : item.runState && item.runState !== "done" && (
             <span className="badge">
               {item.runState === "queued" && <span className="live-dot" aria-hidden="true" />}
               {runStateLabel(item.runState, locale)}
@@ -159,14 +166,6 @@ export function RecentRow({ item, relativeTime, locale = "zh" }: { item: RecentC
             onClick={() => act(() => stopRunAction(item.runId as string), dict.actionFailed)}>
             {item.cancelRequested ? dict.stopRequested : pending ? dict.stopping : dict.stop}
           </button>
-        )}
-        {item.capabilityId && !item.deleted && (
-          <Link
-            className="btn"
-            href={item.verdict === "pending" ? `/review#${item.capabilityId}` : `/library/${item.capabilityId}`}
-          >
-            {dict.view}
-          </Link>
         )}
       </div>
     </div>
