@@ -3,6 +3,8 @@ import { recordTelegramReceipt, submitCapture } from "../captures/captures";
 import { rejectMatch } from "../entities/reject";
 import { deleteMemberItem, getMemberItem, getMemberItemCard, listMemberItems, searchMemberItems, type MemberItem } from "../members/items";
 import { findMemberByTelegramId, registerPilot, type Member } from "../members/members";
+import { chooseCandidate, requestCancel } from "../members/choice";
+import { countQuestionsToday, createCaptionQuestion, createReplyQuestion, findReplyTarget, setQuestionReceipt } from "../members/questions";
 import { countRunsToday, hasActiveRun, isCaptureObjectPurged, queueAnalysisRun, recordReceiptChat, restoreDuplicateItem } from "../members/usage";
 import { TelegramError } from "./errors";
 import { createIntroThrottle } from "./intro-throttle";
@@ -22,6 +24,10 @@ vi.mock("../members/usage", () => ({
   queueAnalysisRun: vi.fn(), isCaptureObjectPurged: vi.fn(), recordReceiptChat: vi.fn()
 }));
 vi.mock("../entities/reject", () => ({ rejectMatch: vi.fn() }));
+vi.mock("../members/choice", () => ({ chooseCandidate: vi.fn(), requestCancel: vi.fn() }));
+vi.mock("../members/questions", () => ({
+  countQuestionsToday: vi.fn(), createCaptionQuestion: vi.fn(), createReplyQuestion: vi.fn(), findReplyTarget: vi.fn(), setQuestionReceipt: vi.fn()
+}));
 vi.mock("../captures/captures", () => ({ submitCapture: vi.fn(), recordTelegramReceipt: vi.fn() }));
 
 const POOL = { fake: "pool" } as never;
@@ -66,7 +72,7 @@ function makeDeps() {
   const { api, raw, calls } = fakeApi();
   const logs: Array<Record<string, unknown>> = [];
   const deps: PilotBotDeps = {
-    pool: POOL, api, objects: OBJECTS, pipeline: "mixed", maxMembers: 50, dailyLimit: 20, introThrottle: createIntroThrottle({ now: () => clock.t }),
+    pool: POOL, api, objects: OBJECTS, pipeline: "mixed", maxMembers: 50, dailyLimit: 20, dailyQuestions: 20, introThrottle: createIntroThrottle({ now: () => clock.t }),
     log: (o) => logs.push(o)
   };
   return { deps, api: raw, calls, logs };
@@ -98,6 +104,8 @@ beforeEach(() => {
   vi.mocked(countRunsToday).mockResolvedValue(0);
   vi.mocked(submitCapture).mockResolvedValue({ captureId: "cap_1", runId: "run_1", duplicate: false });
   vi.mocked(recordTelegramReceipt).mockResolvedValue(undefined);
+  vi.mocked(countQuestionsToday).mockResolvedValue(0);
+  vi.mocked(findReplyTarget).mockResolvedValue({ kind: "none" });
 });
 
 describe("unregistered user", () => {
@@ -235,7 +243,7 @@ describe("submission", () => {
     expect(countRunsToday).toHaveBeenCalledWith(POOL, "mem_p1");
     expect(submitCapture).toHaveBeenCalledWith(
       { pool: POOL, objects: OBJECTS, pipeline: "mixed" },
-      { source: "telegram", kind: "image", bytes: PNG_BYTES, mimeType: "image/png", memberId: "mem_p1" }
+      { source: "telegram", kind: "image", bytes: PNG_BYTES, mimeType: "image/png", memberId: "mem_p1", note: null }
     );
     expect(methods(calls)).toEqual(["getFile", "downloadFile", "sendMessage"]);
     expect(calls[2].params).toMatchObject({ chatId: CHAT_ID, text: PILOT_TEXT.verifying, replyToMessageId: 10 });
@@ -271,8 +279,8 @@ describe("submission", () => {
     await handlePilotUpdate(deps, textMsg("a tool called foo"));
     await handlePilotUpdate(deps, textMsg("https://example.com/x"));
     expect(vi.mocked(submitCapture).mock.calls.map((c) => c[1])).toEqual([
-      { source: "telegram", kind: "text", text: "a tool called foo", memberId: "mem_p1" },
-      { source: "telegram", kind: "url", url: "https://example.com/x", memberId: "mem_p1" }
+      { source: "telegram", kind: "text", text: "a tool called foo", memberId: "mem_p1", note: null },
+      { source: "telegram", kind: "url", url: "https://example.com/x", memberId: "mem_p1", note: null }
     ]);
   });
 
@@ -526,5 +534,129 @@ describe("failures", () => {
       expect((await handlePilotUpdate(deps, raw)).kind).toBe("ignored");
     }
     expect(calls).toEqual([]);
+  });
+});
+
+describe("caption, choice, stop and reply questions (AJ-1849–1852)", () => {
+  const captioned = (caption: string) => message({ caption, photo: [{ file_id: "f1", file_unique_id: "u1", width: 100, height: 100 }] });
+  const reply = (text: string, replyTo: Record<string, unknown>) => message({ text, reply_to_message: replyTo });
+
+  it("an image caption goes to submitCapture as the note and becomes a caption question", async () => {
+    const { deps } = makeDeps();
+    const out = await handlePilotUpdate(deps, captioned("第二个能在手机上用吗"));
+    expect(out).toMatchObject({ kind: "submitted", captureId: "cap_1" });
+    expect(vi.mocked(submitCapture).mock.calls[0][1]).toMatchObject({ kind: "image", note: "第二个能在手机上用吗" });
+    expect(createCaptionQuestion).toHaveBeenCalledWith(POOL, { memberId: "mem_p1", captureId: "cap_1", question: "第二个能在手机上用吗", chatId: CHAT_ID });
+  });
+
+  it("no caption question past the question limit, and a failing insert does not fail the submission", async () => {
+    vi.mocked(countQuestionsToday).mockResolvedValue(20);
+    const { deps } = makeDeps();
+    await handlePilotUpdate(deps, captioned("能用吗"));
+    expect(createCaptionQuestion).not.toHaveBeenCalled();
+
+    vi.mocked(countQuestionsToday).mockResolvedValue(0);
+    vi.mocked(createCaptionQuestion).mockRejectedValue(new Error("db"));
+    const second = makeDeps();
+    expect(await handlePilotUpdate(second.deps, captioned("能用吗"))).toMatchObject({ kind: "submitted" });
+  });
+
+  it("a duplicate image with a caption still records the question (the card is restored)", async () => {
+    vi.mocked(submitCapture).mockResolvedValue({ captureId: "cap_9", runId: null, duplicate: true });
+    vi.mocked(hasActiveRun).mockResolvedValue(false);
+    vi.mocked(restoreDuplicateItem).mockResolvedValue(ITEM);
+    const { deps } = makeDeps();
+    expect(await handlePilotUpdate(deps, captioned("免费吗"))).toEqual({ kind: "restored", itemId: "itm_x" });
+    expect(createCaptionQuestion).toHaveBeenCalledWith(POOL, expect.objectContaining({ captureId: "cap_9", question: "免费吗" }));
+  });
+
+  it("a re-sent image with a caption records the question only after the new run is queued", async () => {
+    vi.mocked(submitCapture).mockResolvedValue({ captureId: "cap_9", runId: null, duplicate: true });
+    vi.mocked(hasActiveRun).mockResolvedValue(false);
+    vi.mocked(restoreDuplicateItem).mockResolvedValue(null);
+    vi.mocked(queueAnalysisRun).mockResolvedValue({ runId: "run_9" });
+    const { deps } = makeDeps();
+    expect(await handlePilotUpdate(deps, captioned("第三个"))).toMatchObject({ kind: "submitted", runId: "run_9" });
+    expect(vi.mocked(queueAnalysisRun).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(createCaptionQuestion).mock.invocationCallOrder[0]);
+  });
+
+  it("choose: queues the choice and turns the message into a verifying one linked to the capture", async () => {
+    vi.mocked(chooseCandidate).mockResolvedValue({ kind: "queued", runId: "run_2", captureId: "cap_1", choice: { name: "Widget", hint: "" } });
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, callback("pk|run_1|1"))).toEqual({ kind: "chosen", runId: "run_2" });
+    expect(chooseCandidate).toHaveBeenCalledWith(POOL, "mem_p1", "run_1", 1);
+    expect(calls.find((c) => c.method === "editMessageText")!.params).toMatchObject({ messageId: 77, text: "好，核实「Widget」…" });
+    expect(recordTelegramReceipt).toHaveBeenCalledWith(POOL, "cap_1", { chatId: CHAT_ID, messageId: 77 });
+    expect(answers(calls)).toEqual([{ callbackQueryId: "cq1" }]);
+  });
+
+  it("choose none: edits the message, queues nothing; a stale choice only toasts", async () => {
+    vi.mocked(chooseCandidate).mockResolvedValue({ kind: "declined" });
+    const first = makeDeps();
+    expect(await handlePilotUpdate(first.deps, callback("pk|run_1|x"))).toEqual({ kind: "declined" });
+    expect(chooseCandidate).toHaveBeenCalledWith(POOL, "mem_p1", "run_1", "none");
+    expect(first.calls.find((c) => c.method === "editMessageText")!.params.text).toBe(PILOT_TEXT.declined);
+    expect(recordTelegramReceipt).not.toHaveBeenCalled();
+
+    vi.mocked(chooseCandidate).mockResolvedValue({ kind: "stale" });
+    const second = makeDeps();
+    expect(await handlePilotUpdate(second.deps, callback("pk|run_1|0"))).toEqual({ kind: "stale" });
+    expect(answers(second.calls)).toEqual([{ callbackQueryId: "cq1", text: PILOT_TEXT.alreadyHandled }]);
+    expect(methods(second.calls)).not.toContain("editMessageText");
+  });
+
+  it("stop: flags the run and edits the receipt; a finished run or someone else's only toasts", async () => {
+    vi.mocked(requestCancel).mockResolvedValue("cancelled");
+    const first = makeDeps();
+    expect(await handlePilotUpdate(first.deps, callback("px|run_1"))).toEqual({ kind: "cancelled" });
+    expect(requestCancel).toHaveBeenCalledWith(POOL, "mem_p1", "run_1");
+    expect(first.calls.find((c) => c.method === "editMessageText")!.params.text).toBe(PILOT_TEXT.cancelled);
+
+    vi.mocked(requestCancel).mockResolvedValue("finished");
+    const second = makeDeps();
+    expect(await handlePilotUpdate(second.deps, callback("px|run_1"))).toEqual({ kind: "already-done" });
+    expect(answers(second.calls)).toEqual([{ callbackQueryId: "cq1", text: PILOT_TEXT.alreadyDone }]);
+
+    vi.mocked(requestCancel).mockResolvedValue("not-found");
+    const third = makeDeps();
+    expect(await handlePilotUpdate(third.deps, callback("px|run_x"))).toEqual({ kind: "not-found" });
+    expect(methods(third.calls)).toEqual(["answerCallbackQuery"]);
+  });
+
+  it("a reply to a card is a question: recorded, acknowledged, receipt linked; nothing submitted", async () => {
+    vi.mocked(findReplyTarget).mockResolvedValue({ kind: "item", itemId: "itm_x" });
+    vi.mocked(createReplyQuestion).mockResolvedValue("qst_1");
+    const card = { message_id: 55, reply_markup: { inline_keyboard: [[{ text: "删除", callback_data: "pd|itm_x" }]] } };
+    const { deps, calls } = makeDeps();
+    expect(await handlePilotUpdate(deps, reply("免费吗", card))).toEqual({ kind: "asked", questionId: "qst_1" });
+    expect(findReplyTarget).toHaveBeenCalledWith(POOL, "mem_p1", CHAT_ID, { messageId: 55, itemId: "itm_x" });
+    expect(createReplyQuestion).toHaveBeenCalledWith(POOL, { memberId: "mem_p1", itemId: "itm_x", question: "免费吗", chatId: CHAT_ID, askMessageId: 10 });
+    expect(sentTexts(calls)).toEqual([PILOT_TEXT.asking]);
+    expect(setQuestionReceipt).toHaveBeenCalledWith(POOL, "mem_p1", "qst_1", 900);
+    expect(submitCapture).not.toHaveBeenCalled();
+  });
+
+  it("a reply to an unknown message is an ordinary submission; to a deleted card says so; over the limit says so", async () => {
+    const first = makeDeps();
+    expect(await handlePilotUpdate(first.deps, reply("看看这个工具", { message_id: 3 }))).toMatchObject({ kind: "submitted" });
+
+    vi.mocked(findReplyTarget).mockResolvedValue({ kind: "gone" });
+    const second = makeDeps();
+    expect(await handlePilotUpdate(second.deps, reply("免费吗", { message_id: 55 }))).toEqual({ kind: "not-found" });
+    expect(sentTexts(second.calls)).toEqual([PILOT_TEXT.notFound]);
+
+    vi.mocked(findReplyTarget).mockResolvedValue({ kind: "item", itemId: "itm_x" });
+    vi.mocked(countQuestionsToday).mockResolvedValue(20);
+    const third = makeDeps();
+    expect(await handlePilotUpdate(third.deps, reply("免费吗", { message_id: 55 }))).toEqual({ kind: "questions-limited" });
+    expect(sentTexts(third.calls)).toEqual([PILOT_TEXT.questionsLimited]);
+    expect(createReplyQuestion).not.toHaveBeenCalled();
+  });
+
+  it("a command sent as a reply is still a command", async () => {
+    vi.mocked(listMemberItems).mockResolvedValue([]);
+    const { deps } = makeDeps();
+    expect(await handlePilotUpdate(deps, reply("/list", { message_id: 55 }))).toEqual({ kind: "listed", count: 0 });
+    expect(findReplyTarget).not.toHaveBeenCalled();
   });
 });

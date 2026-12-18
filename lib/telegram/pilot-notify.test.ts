@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TelegramError } from "./errors";
 import type { NotifyTickDeps } from "./notify";
-import { runPilotNotify } from "./pilot-notify";
+import { notifyIdentified, runPilotNotify } from "./pilot-notify";
 import { formatPilotCard, PILOT_TEXT } from "./pilot-format";
 
 const CARD = {
@@ -29,6 +29,8 @@ const VERIFIED: VerificationRow = { memberId: "mem_a", captureId: "cap_1", entit
 function fakePool(opts: {
   runs?: Array<Record<string, unknown>>; items?: ItemRow[]; verifications?: VerificationRow[];
   card?: typeof CARD | null; throwOn?: (t: string) => boolean;
+  questions?: Array<Record<string, unknown>>;
+  receipt?: { chatId: string | null; messageId: string | null } | null;
 } = {}) {
   const calls: Array<{ text: string; values: unknown[] }> = [];
   const items = opts.items ?? [LIVE_ITEM];
@@ -50,6 +52,8 @@ function fakePool(opts: {
       return { rows: preferred.slice(0, 1).map((i) => ({ id: i.id })) };
     }
     if (text.includes("e.summary_points")) return { rows: card ? [card] : [] };
+    if (text.includes("FROM caphub_v2.member_questions q")) return { rows: opts.questions ?? [] };
+    if (text.includes('telegram_chat_id AS "chatId"')) return { rows: opts.receipt ? [opts.receipt] : [] };
     return { rows: [], rowCount: 1 };
   };
   return { calls, pool: { query } as never };
@@ -352,5 +356,101 @@ describe("runPilotNotify", () => {
     });
     expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("error");
     expect(notifiedUpdate(calls)).toBeUndefined();
+  });
+});
+
+describe("choice, stop and answers (AJ-1849–1852)", () => {
+  const candidates = [{ name: "Widget", hint: "github.com/acme/widget" }, { name: "Thing", hint: "" }];
+
+  it("a NEEDS_CHOICE run edits the receipt into the choice message with one button per candidate and 都不是", async () => {
+    const { pool, calls } = fakePool({ runs: [runRow({ runId: "run_0123456789abcdef", state: "failed", errorCode: "NEEDS_CHOICE", candidates })] });
+    const { api, edited } = fakeApi();
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("notified");
+    expect(edited[0].text).toBe(PILOT_TEXT.chooseHeading);
+    expect(edited[0].replyMarkup).toEqual({
+      inline_keyboard: [
+        [{ text: "Widget", callback_data: "pk|run_0123456789abcdef|0" }],
+        [{ text: "Thing", callback_data: "pk|run_0123456789abcdef|1" }],
+        [{ text: "都不是", callback_data: "pk|run_0123456789abcdef|x" }]
+      ]
+    });
+    expect(calls[0].text).toContain("ar.candidates");
+    expect(notifiedUpdate(calls)).toBeDefined();
+  });
+
+  it("a NEEDS_CHOICE run with unusable candidates says it failed; a CANCELLED run says it stopped", async () => {
+    const bad = fakePool({ runs: [runRow({ state: "failed", errorCode: "NEEDS_CHOICE", candidates: [candidates[0]] })] });
+    const first = fakeApi();
+    await runPilotNotify({ pool: bad.pool, api: first.api, ownerChatId: 1000 }, signal());
+    expect(first.edited[0].text).toBe(PILOT_TEXT.failed);
+
+    const stopped = fakePool({ runs: [runRow({ state: "failed", errorCode: "CANCELLED" })] });
+    const second = fakeApi();
+    await runPilotNotify({ pool: stopped.pool, api: second.api, ownerChatId: 1000 }, signal());
+    expect(second.edited[0].text).toBe(PILOT_TEXT.cancelled);
+  });
+
+  const question = (overrides: Record<string, unknown> = {}) => ({
+    id: "qst_1", memberId: "mem_a", source: "reply", question: "免费吗", state: "answered", answer: "免费 <开源>",
+    chatId: "2000", askMessageId: "70", receiptMessageId: "71", cardMessageId: null, ...overrides
+  });
+  const markAnswered = (calls: Array<{ text: string; values: unknown[] }>) =>
+    calls.find((c) => c.text.startsWith("UPDATE caphub_v2.member_questions SET notified_at"));
+
+  it("a reply answer edits the receipt, escaped, and records it as the answer message", async () => {
+    const { pool, calls } = fakePool({ questions: [question()] });
+    const { api, edited, sent } = fakeApi();
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("notified");
+    expect(edited).toEqual([{ chatId: "2000", messageId: 71, text: "免费 &lt;开源&gt;" }]);
+    expect(sent).toEqual([]);
+    expect(markAnswered(calls)!.values).toEqual(["mem_a", "qst_1", "71"]);
+    const select = calls.find((c) => c.text.includes("FROM caphub_v2.member_questions q"))!.text;
+    expect(select).toContain("q.notified_at IS NULL");
+    expect(select).toContain("ar.notified_at");
+  });
+
+  it("a failed reply question says so; a failed edit falls back to a reply to the question", async () => {
+    const { pool, calls } = fakePool({ questions: [question({ state: "failed", answer: null })] });
+    const { api, sent } = fakeApi({ editMessageText: async () => { throw new TelegramError(400, "Bad Request: message to edit not found"); } });
+    await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal());
+    expect(sent).toEqual([{ chatId: "2000", text: PILOT_TEXT.answerFailed, replyToMessageId: 70 }]);
+    expect(markAnswered(calls)!.values).toEqual(["mem_a", "qst_1", "901"]);
+  });
+
+  it("a caption answer is a new reply to the card that repeats the question", async () => {
+    const { pool } = fakePool({ questions: [question({ source: "caption", question: "能在手机上用吗", receiptMessageId: null, askMessageId: null, cardMessageId: "55" })] });
+    const { api, sent, edited } = fakeApi();
+    await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal());
+    expect(edited).toEqual([]);
+    expect(sent).toEqual([{ chatId: "2000", text: "你问：能在手机上用吗\n\n免费 &lt;开源&gt;", replyToMessageId: 55 }]);
+  });
+
+  it("a transient failure leaves the answer for the next tick", async () => {
+    const { pool, calls } = fakePool({ questions: [question()] });
+    const { api } = fakeApi({ editMessageText: async () => { throw new TelegramError(429, "Too Many Requests", 3); } });
+    expect(await runPilotNotify({ pool, api, ownerChatId: 1000 }, signal())).toBe("error");
+    expect(markAnswered(calls)).toBeUndefined();
+  });
+
+  it("notifyIdentified edits the receipt with the label and a stop button; no receipt, no call; never throws", async () => {
+    const { pool, calls } = fakePool({ receipt: { chatId: "2000", messageId: "55" } });
+    const { api, edited } = fakeApi();
+    await notifyIdentified({ pool, api }, { captureId: "cap_1", runId: "run_0123456789abcdef", label: "Widget <beta>" });
+    expect(edited[0]).toMatchObject({
+      chatId: "2000", messageId: 55, text: "认出来是：<b>Widget &lt;beta&gt;</b>\n正在核实，通常一两分钟。",
+      replyMarkup: { inline_keyboard: [[{ text: "不是这个", callback_data: "px|run_0123456789abcdef" }]] }
+    });
+    expect(edited[0].signal).toBeInstanceOf(AbortSignal);
+    expect(calls[0].values).toEqual(["cap_1", "mem_owner"]);
+
+    const none = fakePool({ receipt: { chatId: "2000", messageId: null } });
+    const second = fakeApi();
+    await notifyIdentified({ pool: none.pool, api: second.api }, { captureId: "cap_1", runId: "run_1", label: "x" });
+    expect(second.edited).toEqual([]);
+
+    const logs: unknown[] = [];
+    const failing = fakeApi({ editMessageText: async () => { throw new Error("network"); } });
+    await expect(notifyIdentified({ pool, api: failing.api, log: (o) => logs.push(o) }, { captureId: "cap_1", runId: "run_1", label: "x" })).resolves.toBeUndefined();
+    expect(logs).toHaveLength(1);
   });
 });

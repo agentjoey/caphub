@@ -19,7 +19,7 @@ function config(tavilyApiKey?: string): Config {
     entityMatchDocThreshold: 0.96,
     entityMatchQueryThreshold: null,
     pilotMaxMembers: 50,
-    pilotDailyLimit: 20,
+    pilotDailyLimit: 20, pilotDailyQuestions: 20,
     analysisEnabled: true,
     retentionEnabled: true,
     geminiVideoModel: "gemini-3.8-flash"
@@ -103,6 +103,16 @@ describe("runAnalysisLease", () => {
     await runAnalysisLease(d, lease, signal, { query: null, doc: 0.96 }, runners);
     expect(runners.owner).not.toHaveBeenCalled();
     expect(runners.pilot).toHaveBeenCalledWith({ ...d, queryThreshold: null, docThreshold: 0.96 }, lease, signal);
+  });
+
+  it("passes the identified hook to the pilot runner only (AJ-1850)", async () => {
+    const onIdentified = vi.fn(async () => {});
+    const pilot = depsFor("mem_pilot");
+    await runAnalysisLease(pilot.d, lease, signal, { query: null, doc: 0.96, onIdentified }, pilot.runners);
+    expect(pilot.runners.pilot).toHaveBeenCalledWith({ ...pilot.d, queryThreshold: null, docThreshold: 0.96, onIdentified }, lease, signal);
+    const owner = depsFor("mem_owner");
+    await runAnalysisLease(owner.d, lease, signal, { query: null, doc: 0.96, onIdentified }, owner.runners);
+    expect(owner.runners.owner).toHaveBeenCalledWith(owner.d, lease, signal);
   });
 
   it("fails with CAPTURE_NOT_FOUND when the capture is gone", async () => {

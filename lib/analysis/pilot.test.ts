@@ -53,10 +53,21 @@ function deps(kind: Kind, opts: {
   text?: string;
   /** Overrides the reason step's card. */
   reasonCard?: unknown;
+  /** The run's choice column (AJ-1849). */
+  choice?: unknown;
+  /** The capture's latest ok vision step output (AJ-1849 reuse); undefined = none. */
+  storedVision?: unknown;
+  /** cancel_requested answers, in order of the checks; missing = false (AJ-1850). */
+  cancelChecks?: boolean[];
+  note?: string | null;
 } = {}) {
+  let cancelCheck = 0;
   const calls: string[] = [];
   const sql: Array<{ text: string; values: unknown[]; client?: boolean }> = [];
   let reasonPromptSeen = "";
+  let visionPromptSeen = "";
+  let visionSchemaName = "";
+  let searchQuerySeen = "";
   let reasonSchemaName = "";
   let embedDocumentText = "";
   const query = async (text: string, values: unknown[] = []) => {
@@ -71,12 +82,18 @@ function deps(kind: Kind, opts: {
           mime_type: kind === "image" ? "image/png" : null,
           text: kind === "text" ? (opts.text ?? "看看 https://github.com/acme/widget") : null,
           url: kind === "url" ? "https://example.com/a" : kind === "video" ? YOUTUBE_URL : null,
-          member_id: "mem_p", dedupe_key: "dk_1"
+          member_id: "mem_p", dedupe_key: "dk_1", note: opts.note ?? null
         }]
       };
     }
     if (text.startsWith("SELECT force_new, reject_entity_id")) {
-      return { rows: [{ force_new: opts.forceNew ?? false, reject_entity_id: opts.rejectEntityId ?? null }] };
+      return { rows: [{ force_new: opts.forceNew ?? false, reject_entity_id: opts.rejectEntityId ?? null, choice: opts.choice ?? null }] };
+    }
+    if (text.startsWith("SELECT cancel_requested")) {
+      return { rows: [{ cancel_requested: opts.cancelChecks?.[cancelCheck++] ?? false }] };
+    }
+    if (text.includes("FROM caphub_v2.analysis_steps s")) {
+      return { rows: opts.storedVision === undefined ? [] : [{ output: opts.storedVision }] };
     }
     if (text.startsWith("SELECT rejected_entity_id FROM caphub_v2.entity_mismatches")) {
       return { rows: (opts.priorRejected ?? []).map((rejected_entity_id) => ({ rejected_entity_id })) };
@@ -122,9 +139,9 @@ function deps(kind: Kind, opts: {
   const d: PilotDeps = {
     pool: pool as never,
     objects: { get: async () => new Uint8Array([1]) } as never,
-    vision: { provider: "minimax", model: "m", invoke: async () => { calls.push("vision"); return { value: opts.extractionValue ?? extraction, usage: { inputTokens: 1, outputTokens: 1 } }; } },
+    vision: { provider: "minimax", model: "m", invoke: async (input: { prompt: string; schemaName: string }) => { calls.push("vision"); visionPromptSeen = input.prompt; visionSchemaName = input.schemaName; return { value: opts.extractionValue ?? extraction, usage: { inputTokens: 1, outputTokens: 1 } }; } },
     video: { provider: "gemini", model: "v", invoke: async () => { calls.push("video"); return { value: extraction, usage: { inputTokens: 1, outputTokens: 1 } }; } },
-    search: { provider: "tavily", model: "s", search: async () => { calls.push("search"); return { value: { sources: [] }, usage: { inputTokens: 0, outputTokens: 0 } }; } },
+    search: { provider: "tavily", model: "s", search: async (q: string) => { calls.push("search"); searchQuerySeen = q; return { value: { sources: [] }, usage: { inputTokens: 0, outputTokens: 0 } }; } },
     reason: {
       provider: "deepseek", model: "d",
       invoke: async (input: { prompt: string; schemaName: string }) => { calls.push("reason"); reasonPromptSeen = input.prompt; reasonSchemaName = input.schemaName; return { value: opts.reasonCard ?? card, usage: { inputTokens: 1, outputTokens: 1 } }; }
@@ -150,7 +167,10 @@ function deps(kind: Kind, opts: {
       return opts.canonical ?? null;
     }
   };
-  return { d, calls, sql, reasonPrompt: () => reasonPromptSeen, reasonSchemaName: () => reasonSchemaName, embedDocumentText: () => embedDocumentText };
+  return {
+    d, calls, sql, reasonPrompt: () => reasonPromptSeen, reasonSchemaName: () => reasonSchemaName, embedDocumentText: () => embedDocumentText,
+    visionPrompt: () => visionPromptSeen, visionSchemaName: () => visionSchemaName, searchQuery: () => searchQuerySeen
+  };
 }
 
 async function withPng(d: PilotDeps) {
@@ -602,4 +622,168 @@ describe("runPilotPipeline", () => {
     });
   });
 
+  describe("several subjects, identification first, stop (AJ-1849/1850/1851)", () => {
+    const multi = {
+      ...extraction, what: "十个 AI 工具清单", subject: "AI 工具清单",
+      source_hints: ["github.com/acme/widget", "github.com/other/thing"],
+      candidates: [{ name: "Widget", hint: "github.com/acme/widget" }, { name: "Thing", hint: "github.com/other/thing" }],
+      focus: null
+    };
+
+    it("uses the pilot identification prompt with the member's note, and the pilot schema", async () => {
+      const { d, visionPrompt, visionSchemaName } = deps("image", { note: "第二个能在手机用吗" });
+      await withPng(d);
+      await run(d);
+      expect(visionSchemaName()).toBe("pilot_extraction");
+      expect(visionPrompt()).toContain("candidates");
+      expect(visionPrompt()).toContain("用户发图时写的说明：\n第二个能在手机用吗");
+    });
+
+    it("two candidates and no focus: records them, marks the capture multi-subject and ends NEEDS_CHOICE before any matching", async () => {
+      const { d, calls, sql } = deps("image", { extractionValue: multi, anchorHits: { "github:acme/widget": "ent_a" }, queryThreshold: 0.8 });
+      await withPng(d);
+      await expect(run(d)).rejects.toMatchObject({ code: "NEEDS_CHOICE" });
+      expect(calls).toEqual(["vision"]);
+      const saved = find(sql, "SET candidates = $2::jsonb")[0];
+      expect(saved.client).toBe(true);
+      expect(JSON.parse(saved.values[1] as string)).toEqual(multi.candidates);
+      expect(find(sql, "SET subject_count = $2")[0].values).toEqual(["cap_p", 2]);
+      expect(find(sql, "FROM caphub_v2.entity_anchors a")).toEqual([]);
+      expect(find(sql, "INSERT INTO caphub_v2.member_items")).toEqual([]);
+    });
+
+    it("a single candidate is an ordinary capture", async () => {
+      const { d, calls } = deps("image", { extractionValue: { ...multi, candidates: [multi.candidates[0]] } });
+      await withPng(d);
+      await run(d);
+      expect(calls).toContain("reason");
+    });
+
+    it("exact matching skips other members' multi-subject captures", async () => {
+      const { d, sql } = deps("image");
+      await withPng(d);
+      await run(d);
+      expect(find(sql, "c.dedupe_key = $1")[0].text).toContain("coalesce(c.subject_count, 1) <= 1");
+    });
+
+    it("a note pointing at one candidate focuses anchors, search, reason and the new entity's anchors on it", async () => {
+      const { d, sql, reasonPrompt, searchQuery } = deps("image", {
+        extractionValue: { ...multi, focus: 1 }, anchorHits: { "github:acme/widget": "ent_a" },
+        reasonCard: { ...card, source_url: "https://github.com/other/thing" }
+      });
+      await withPng(d);
+      const out = await run(d);
+      // Widget's anchor exists, but the member means Thing: no anchor hit, a new entity.
+      expect(out.method).toBe("new");
+      expect(find(sql, "FROM caphub_v2.entity_anchors a")[0].values[0]).toEqual(["github:other/thing"]);
+      expect(searchQuery()).toBe("Thing github.com/other/thing");
+      expect(reasonPrompt()).toContain("用户要核实的是：Thing（线索：github.com/other/thing）");
+      const anchors = find(sql, "INSERT INTO caphub_v2.entity_anchors").flatMap((q) => q.values.flat());
+      expect(anchors).toContain("github:other/thing");
+      expect(anchors).not.toContain("github:acme/widget");
+    });
+
+    it("an out-of-range focus is no focus: still asks", async () => {
+      const { d } = deps("image", { extractionValue: { ...multi, focus: 5 } });
+      await withPng(d);
+      await expect(run(d)).rejects.toMatchObject({ code: "NEEDS_CHOICE" });
+    });
+
+    it("a choice run reuses the stored identification (no vision call), skips exact matching and focuses on the choice", async () => {
+      const { d, calls, sql, reasonPrompt } = deps("image", {
+        choice: { name: "Widget", hint: "github.com/acme/widget" }, storedVision: multi, exact: "ent_same"
+      });
+      await withPng(d);
+      const out = await run(d);
+      expect(calls).not.toContain("vision");
+      expect(find(sql, "c.dedupe_key = $1")).toEqual([]);
+      expect(find(sql, "FROM caphub_v2.analysis_steps s")[0].values).toEqual(["cap_p"]);
+      expect(out.method).toBe("new");
+      expect(reasonPrompt()).toContain("用户要核实的是：Widget");
+    });
+
+    it("a choice run with no reusable identification runs the vision step, and never asks again", async () => {
+      const { d, calls } = deps("image", { choice: { name: "Widget", hint: "" }, extractionValue: multi });
+      await withPng(d);
+      const out = await run(d);
+      expect(calls).toContain("vision");
+      expect(out.method).toBe("new");
+    });
+
+    it("a choice run's anchor matching uses the chosen hint", async () => {
+      const { d } = deps("image", { choice: { name: "Widget", hint: "github.com/acme/widget" }, storedVision: multi, anchorHits: { "github:acme/widget": "ent_a" } });
+      await withPng(d);
+      expect(await run(d)).toMatchObject({ method: "anchor", entityId: "ent_a" });
+    });
+
+    it("tells onIdentified the label before the search, and not on a hit", async () => {
+      const order: string[] = [];
+      const { d, calls } = deps("image", { extractionValue: { ...extraction, subject: "Widget 工具" } });
+      await withPng(d);
+      d.onIdentified = async (e) => { order.push(`identified:${e.label}:${e.captureId}:${e.runId}:${calls.join(",")}`); };
+      await run(d);
+      expect(order).toEqual(["identified:Widget 工具:cap_p:run_p:vision"]);
+
+      const hit = deps("image", { exact: "ent_same" });
+      await withPng(hit.d);
+      const seen: string[] = [];
+      hit.d.onIdentified = async (e) => { seen.push(e.label); };
+      await run(hit.d);
+      expect(seen).toEqual([]);
+    });
+
+    it("falls back to the extraction's what for the label, and a throwing hook does not fail the run", async () => {
+      const { d, calls } = deps("image");
+      await withPng(d);
+      const labels: string[] = [];
+      d.onIdentified = async (e) => { labels.push(e.label); throw new Error("telegram down"); };
+      await run(d);
+      expect(labels).toEqual(["a widget tool"]);
+      expect(calls).toContain("reason");
+    });
+
+    it("a stop pressed before the search ends the run CANCELLED with no search", async () => {
+      const { d, calls } = deps("image", { cancelChecks: [true] });
+      await withPng(d);
+      await expect(run(d)).rejects.toMatchObject({ code: "CANCELLED" });
+      expect(calls).toEqual(["vision"]);
+    });
+
+    it("a list longer than six, or with over-long or blank names, is trimmed rather than failing the run", async () => {
+      const many = Array.from({ length: 10 }, (_, i) => ({ name: i === 0 ? "   " : `工具${i}${"长".repeat(i === 1 ? 120 : 0)}`, hint: "" }));
+      const { d, sql } = deps("image", { extractionValue: { ...multi, candidates: many } });
+      await withPng(d);
+      await expect(run(d)).rejects.toMatchObject({ code: "NEEDS_CHOICE" });
+      const stored = JSON.parse(find(sql, "SET candidates = $2::jsonb")[0].values[1] as string) as Array<{ name: string }>;
+      expect(stored).toHaveLength(6);
+      expect(stored[0].name.startsWith("工具1")).toBe(true);
+      expect(Array.from(stored[0].name)).toHaveLength(80);
+      expect(find(sql, "SET subject_count = $2")[0].values).toEqual(["cap_p", 6]);
+    });
+
+    it("a note-picked focus still marks the capture multi-subject (kept out of others' exact matches)", async () => {
+      const { d, sql } = deps("image", { extractionValue: { ...multi, focus: 0 } });
+      await withPng(d);
+      await run(d);
+      expect(find(sql, "SET subject_count = $2")[0].values).toEqual(["cap_p", 2]);
+    });
+
+    it("a stop accepted during the reason step is honoured in the final write: no entity, no item", async () => {
+      const { d, calls, sql } = deps("image", { cancelChecks: [false, false, true] });
+      await withPng(d);
+      await expect(run(d)).rejects.toMatchObject({ code: "CANCELLED" });
+      expect(calls).toContain("reason");
+      const check = find(sql, "SELECT cancel_requested").at(-1)!;
+      expect(check.client).toBe(true);
+      expect(find(sql, "INSERT INTO caphub_v2.entities")).toEqual([]);
+      expect(find(sql, "INSERT INTO caphub_v2.member_items")).toEqual([]);
+    });
+
+    it("a stop pressed during the search ends the run CANCELLED before the reason step", async () => {
+      const { d, calls } = deps("image", { cancelChecks: [false, true] });
+      await withPng(d);
+      await expect(run(d)).rejects.toMatchObject({ code: "CANCELLED" });
+      expect(calls).toEqual(["vision", "search"]);
+    });
+  });
 });

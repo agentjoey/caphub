@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import type { z } from "zod";
 import type { Config, Pipeline } from "../config";
 import { createDeepSeekCall } from "../providers/deepseek";
 import { ProviderError } from "../providers/errors";
@@ -189,12 +190,14 @@ export async function runSearch(deps: PipelineDeps, runId: string, query: string
 export interface CaptureRow {
   kind: "image" | "text" | "url"; object_key: string | null; mime_type: string | null; text: string | null; url: string | null;
   member_id: string; dedupe_key: string;
+  /** The member's image caption (AJ-1851); null when none. */
+  note?: string | null;
 }
 
 /** The capture being analysed; throws a CAPTURE_NOT_FOUND-coded error when it is gone. */
 export async function loadCapture(pool: Pick<Pool, "query">, captureId: string): Promise<CaptureRow> {
   const capture = (await pool.query<CaptureRow>(
-    "SELECT kind, object_key, mime_type, text, url, member_id, dedupe_key FROM caphub_v2.captures WHERE id = $1", [captureId])).rows[0];
+    "SELECT kind, object_key, mime_type, text, url, member_id, dedupe_key, note FROM caphub_v2.captures WHERE id = $1", [captureId])).rows[0];
   if (!capture) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
   return capture;
 }
@@ -227,7 +230,9 @@ export function budgetFor(material: Material): RunBudget {
  * `meta`), the extraction, and whether a video's content could not be read.
  */
 export async function extractMaterial(
-  deps: Pick<PipelineDeps, "pool" | "vision" | "video" | "material">, runId: string, material: Material, budget: RunBudget, signal: AbortSignal
+  deps: Pick<PipelineDeps, "pool" | "vision" | "video" | "material">, runId: string, material: Material, budget: RunBudget, signal: AbortSignal,
+  /** Replaces the image step's prompt and schema (the pilot's identification); the owner never passes it. */
+  imageStep?: { prompt: (ocrText: string) => string; schemaName: string; schema: z.ZodType<Extraction> }
 ): Promise<{ material: Material; extraction: Extraction | null; videoFailed: boolean }> {
   let extraction: Extraction | null = null;
   // Forces the eventual verdict to pending (see runPipeline) rather than running decideVerdict
@@ -266,8 +271,8 @@ export async function extractMaterial(
   } else if (material.kind === "image") {
     extraction = await runStructured({
       pool: deps.pool, runId, step: "vision", call: deps.vision,
-      prompt: visionPrompt(material.ocrText), images: [{ data: material.png, mediaType: "image/png" }],
-      schemaName: "extraction", schema: extractionSchema, budget, timeoutMs: TIMEOUTS.vision, signal
+      prompt: (imageStep?.prompt ?? visionPrompt)(material.ocrText), images: [{ data: material.png, mediaType: "image/png" }],
+      schemaName: imageStep?.schemaName ?? "extraction", schema: imageStep?.schema ?? extractionSchema, budget, timeoutMs: TIMEOUTS.vision, signal
     });
   }
   return { material, extraction, videoFailed };

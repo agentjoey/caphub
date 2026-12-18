@@ -25,6 +25,12 @@ describe("countRunsToday", () => {
     expect(calls[0].text).toMatch(/member_id = \$1/);
     expect(calls[0].values).toEqual(["mem_a", now]);
   });
+  it("leaves out choice runs and runs the member stopped (AJ-1849/1850)", async () => {
+    const { pool, calls } = fakePool(() => [{ n: "1" }]);
+    await countRunsToday(pool, "mem_a");
+    expect(calls[0].text).toContain("ar.choice IS NULL");
+    expect(calls[0].text).toContain("ar.error_code IS DISTINCT FROM 'CANCELLED'");
+  });
   it("defaults to the current time", async () => {
     const { pool, calls } = fakePool(() => [{ n: "0" }]);
     expect(await countRunsToday(pool, "mem_a")).toBe(0);

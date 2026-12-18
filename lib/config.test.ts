@@ -31,6 +31,8 @@ describe("loadConfig", () => {
     const d = loadConfig(worker, "worker");
     expect(d.pilotMaxMembers).toBe(50);
     expect(d.pilotDailyLimit).toBe(20);
+    expect(d.pilotDailyQuestions).toBe(20);
+    expect(loadConfig({ ...worker, PILOT_DAILY_QUESTIONS: "3" }, "worker").pilotDailyQuestions).toBe(3);
     const c = loadConfig({ ...worker, PILOT_MAX_MEMBERS: "10", PILOT_DAILY_LIMIT: "5" }, "worker");
     expect(c.pilotMaxMembers).toBe(10);
     expect(c.pilotDailyLimit).toBe(5);

@@ -10,13 +10,18 @@ type Queryable = Pick<Pool | PoolClient, "query">;
 
 export const PILOT_TIME_ZONE = "Asia/Shanghai";
 
-/** Analysis runs created today (Shanghai calendar day) for this member's captures (R2). */
+/**
+ * Analysis runs created today (Shanghai calendar day) for this member's captures (R2). A choice
+ * run (AJ-1849) is the second half of one submission and a run the member stopped after a wrong
+ * identification (AJ-1850) is the model's miss, so neither counts.
+ */
 export async function countRunsToday(pool: Queryable, memberId: string, now: Date = new Date()): Promise<number> {
   const { rows } = await pool.query<{ n: string }>(
     `SELECT count(*) AS n
        FROM caphub_v2.analysis_runs ar
        JOIN caphub_v2.captures c ON c.id = ar.capture_id
       WHERE ar.kind = 'analysis' AND c.member_id = $1
+        AND ar.choice IS NULL AND ar.error_code IS DISTINCT FROM 'CANCELLED'
         AND ar.created_at >= (date_trunc('day', $2::timestamptz AT TIME ZONE '${PILOT_TIME_ZONE}') AT TIME ZONE '${PILOT_TIME_ZONE}')`,
     [memberId, now]
   );

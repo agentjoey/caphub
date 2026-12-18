@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { runPilotPipeline } from "../analysis/pilot";
+import { runPilotPipeline, type PilotDeps } from "../analysis/pilot";
 import { createPipelineDeps, runPipeline, type PipelineDeps } from "../analysis/pipeline";
 import type { Config, Pipeline } from "../config";
 import { OWNER_MEMBER_ID } from "../members/members";
@@ -37,12 +37,16 @@ export function selectPipelineDeps(pipelines: WorkerPipelines, pipeline: Pipelin
  * `runPipeline` unchanged; a pilot member's run `runPilotPipeline` (A1-2). `runners` is a test seam.
  */
 export async function runAnalysisLease(
-  deps: PipelineDeps, lease: Lease, signal: AbortSignal, thresholds: { query: number | null; doc: number },
+  deps: PipelineDeps, lease: Lease, signal: AbortSignal,
+  thresholds: { query: number | null; doc: number; onIdentified?: PilotDeps["onIdentified"] },
   runners: { owner: typeof runPipeline; pilot: typeof runPilotPipeline } = { owner: runPipeline, pilot: runPilotPipeline }
 ): Promise<unknown> {
   const row = (await deps.pool.query<{ member_id: string }>(
     "SELECT member_id FROM caphub_v2.captures WHERE id = $1", [lease.captureId])).rows[0];
   if (!row) throw Object.assign(new Error("CAPTURE_NOT_FOUND"), { code: "CAPTURE_NOT_FOUND" });
   if (row.member_id === OWNER_MEMBER_ID) return runners.owner(deps, lease, signal);
-  return runners.pilot({ ...deps, queryThreshold: thresholds.query, docThreshold: thresholds.doc }, lease, signal);
+  return runners.pilot({
+    ...deps, queryThreshold: thresholds.query, docThreshold: thresholds.doc,
+    ...(thresholds.onIdentified ? { onIdentified: thresholds.onIdentified } : {})
+  }, lease, signal);
 }
