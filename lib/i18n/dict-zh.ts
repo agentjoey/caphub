@@ -45,7 +45,7 @@ export const dictZh = {
     }
   },
   home: {
-    title: "投递一个能力。",
+    title: "投递一个能力",
     subtitle: "上传截图、文字或链接，跟进分析并决定是否建档。",
     goReview: "去 Review（{count}）",
     recentTitle: "最近投递",
@@ -198,12 +198,12 @@ export const dictZh = {
     videoMoments: "关键片段"
   },
   scoreBadge: {
-    label: "★ {score}/5",
+    label: "{score}/5",
     aria: "价值评分 {score} / 5"
   },
   deepAnalysis: {
     title: "深度分析",
-    badge: "🔬 已深挖",
+    badge: "已深挖",
     badgeAria: "已做过深度分析",
     costNote: "深挖一张卡约 8 次检索与分析调用（上限 10）。",
     start: "开始深度分析",

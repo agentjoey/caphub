@@ -7,6 +7,7 @@ import type { CapabilityDetail, CapabilityRow } from "../../lib/library/queries"
 import { getDict, type Locale } from "../../lib/i18n";
 import { AnalysisDetails } from "../capability/analysis-details";
 import { CardSummary } from "../capability/card-summary";
+import { decisionClass } from "./decision-class";
 import { REVIEW_DONE_EVENT } from "./review-keys";
 import { SuggestionEditor } from "./suggestion-editor";
 
@@ -118,10 +119,10 @@ export function ReviewCard({ row, detail, locale = "zh" }: { row: CapabilityRow;
           <CardSummary row={row} locale={locale} />
           {!finished && (
             <div className="review-item__actions">
-              <button type="button" className="btn btn--primary" data-action="keep" aria-keyshortcuts="Y" disabled={busy} onClick={() => decide("keep")}>
+              <button type="button" className={decisionClass("keep", row.suggestedVerdict)} data-action="keep" aria-keyshortcuts="Y" disabled={busy} onClick={() => decide("keep")}>
                 {dict.detailActions.keep}<kbd className="kbd" aria-hidden="true">Y</kbd>
               </button>
-              <button type="button" className="btn btn--danger" data-action="discard" aria-keyshortcuts="X" disabled={busy} onClick={() => decide("discard")}>
+              <button type="button" className={decisionClass("discard", row.suggestedVerdict)} data-action="discard" aria-keyshortcuts="X" disabled={busy} onClick={() => decide("discard")}>
                 {dict.detailActions.discard}<kbd className="kbd" aria-hidden="true">X</kbd>
               </button>
               <button type="button" className="btn" data-action="edit" aria-keyshortcuts="E" disabled={busy} onClick={toggleEditing}>

@@ -204,20 +204,16 @@ body {
   transition: color var(--dur-1) var(--ease-out);
 }
 
-/* Outstanding count after a nav label (Review N): mono, quiet until it is the current page. */
+/* Outstanding count after a nav label (Review N): a quiet mono number, not an amber pill — the
+   nav underline is the header's one amber mark (unslop review #1, AJ-1855). */
 .nav-count {
-  margin-left: 6px;
-  padding: 0 6px;
-  min-width: 20px;
+  margin-left: 4px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 500;
   line-height: 18px;
-  text-align: center;
   font-variant-numeric: tabular-nums;
-  color: var(--amber-ink);
-  background: var(--amber);
-  border-radius: var(--radius-pill);
+  color: var(--ink-faint);
 }
 
 .primary-nav a:hover {
@@ -848,7 +844,8 @@ a.badge--status-superseded:hover { border-color: var(--ink); }
 }
 /* Value score badge — `★ 4/5`, with score_reason as its tooltip (never rendered inline next to
    the live source facts, which refresh on re-analysis while the reason stays pinned). */
-.badge--score { background: var(--amber); border: 1px solid var(--amber-border); color: var(--amber-ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.badge--score { background: transparent; border: 1px solid var(--hairline-strong); color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.badge--score-top { background: var(--amber); border-color: var(--amber-border); color: var(--amber-ink); }
 .badge--score-quiet { background: transparent; border-color: var(--hairline-strong); color: var(--ink-muted); }
 .page-title .badge--score { margin-left: var(--space-3); font-size: var(--text-sm); vertical-align: middle; }
 .detail-summary { max-width: var(--measure); margin-top: 0; font-size: var(--text-md); line-height: var(--leading-body); }
@@ -863,8 +860,10 @@ a.badge--status-superseded:hover { border-color: var(--ink); }
 .public-card__usage code { font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; }
 .public-card__basis { flex: none; color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-xs); }
 .public-card__basis[data-basis="inferred"] { color: var(--amber-text); }
-.source-facts { display: grid; gap: var(--space-2); font-size: var(--text-sm); }
-.source-facts__row { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: var(--space-4); align-items: baseline; }
+/* One grid for the whole list (rows are display: contents), so every value starts on the same
+   line whatever its label's width — per-row grids made the values jump left and right. */
+.source-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: baseline; font-size: var(--text-sm); }
+.source-facts__row { display: contents; }
 .source-facts dt { color: var(--ink-faint); white-space: nowrap; }
 .source-facts dd { min-width: 0; overflow-wrap: anywhere; }
 .source-facts dd.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }

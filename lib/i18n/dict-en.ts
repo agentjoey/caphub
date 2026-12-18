@@ -193,12 +193,12 @@ export const dictEn: Dict = {
     videoMoments: "Key moments"
   },
   scoreBadge: {
-    label: "★ {score}/5",
+    label: "{score}/5",
     aria: "Value score {score} of 5"
   },
   deepAnalysis: {
     title: "Deep analysis",
-    badge: "🔬 Deep-analyzed",
+    badge: "Deep-analyzed",
     badgeAria: "Has a deep analysis",
     costNote: "A deep dive costs about 8 search/analysis calls (10 max).",
     start: "Run deep analysis",

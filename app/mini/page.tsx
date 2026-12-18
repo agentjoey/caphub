@@ -61,7 +61,7 @@ export default async function MiniLibraryPage({
     return (
       <div className="mini-library">
         <h1 className="page-title">{dict.library.title}</h1>
-        <p className="page-subtitle">{dict.mini.connecting}</p>
+        <p className="page-subtitle mini-connecting">{dict.mini.connecting}</p>
       </div>
     );
   }

@@ -6,6 +6,7 @@ import { decideAction, editSuggestionAction, rerunAction, softDeleteAction } fro
 import type { CapabilityType } from "../../lib/analysis/card";
 import { getDict, type Locale } from "../../lib/i18n";
 import { useLockToken } from "../capability/use-lock-token";
+import { decisionClass } from "../review/decision-class";
 import { SuggestionEditor } from "../review/suggestion-editor";
 import { useTelegram } from "./telegram-webapp";
 
@@ -28,6 +29,7 @@ export function MiniActions({
   captureId,
   updatedAt: initialUpdatedAt,
   verdict: initialVerdict,
+  suggestedVerdict,
   type,
   usage,
   tags,
@@ -38,6 +40,8 @@ export function MiniActions({
   captureId: string;
   updatedAt: string;
   verdict: "keep" | "discard" | "pending";
+  /** The analysis's suggestion: the matching decide button carries the amber emphasis. */
+  suggestedVerdict?: "keep" | "discard";
   type: CapabilityType;
   usage: "integrate" | "reference";
   tags: string[];
@@ -161,8 +165,8 @@ export function MiniActions({
       <div className="mini-actions__buttons">
         {verdict === "pending" && (
           <>
-            <button type="button" className="btn btn--primary" disabled={locked} onClick={() => decide("keep")}>{dict.detailActions.keep}</button>
-            <button type="button" className="btn btn--danger" disabled={locked} onClick={() => decide("discard")}>{dict.detailActions.discard}</button>
+            <button type="button" className={decisionClass("keep", suggestedVerdict)} disabled={locked} onClick={() => decide("keep")}>{dict.detailActions.keep}</button>
+            <button type="button" className={decisionClass("discard", suggestedVerdict)} disabled={locked} onClick={() => decide("discard")}>{dict.detailActions.discard}</button>
           </>
         )}
         <button type="button" className="btn" disabled={locked} onClick={() => setEditing((v) => !v)}>{dict.detailActions.editSuggestion}</button>

@@ -24,9 +24,9 @@ describe("CapabilityCard", () => {
     const link = screen.getByRole("link");
     expect(link.getAttribute("href")).toBe("/library/cab_1");
     expect(screen.getByText("Scrapling 自适应爬虫框架")).toBeTruthy();
-    expect(container.querySelector(".cap-card__kicker")?.textContent).toBe("技能 · SKL-0012★ 4/5");
+    expect(container.querySelector(".cap-card__kicker")?.textContent).toBe("技能 · SKL-00124/5");
     expect(screen.getByText("一个会自己适应页面结构变化的 Python 爬虫库。")).toBeTruthy();
-    expect(screen.getByText("★ 4/5")).toBeTruthy();
+    expect(screen.getByText("4/5")).toBeTruthy();
     // Three quiet tags, then +1.
     expect(screen.getByText("+1")).toBeTruthy();
   });

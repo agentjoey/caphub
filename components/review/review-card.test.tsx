@@ -73,6 +73,20 @@ describe("ReviewCard", () => {
     if (details) expect(actions.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("gives the amber primary to whichever verdict the analysis suggested", () => {
+    const { container, unmount } = render(<ReviewCard row={row as never} detail={detail as never} />);
+    expect(container.querySelector("[data-action='keep']")!.className).toContain("btn--primary");
+    expect(container.querySelector("[data-action='discard']")!.className).not.toContain("btn--primary");
+    unmount();
+    const discardRow = { ...row, suggestedVerdict: "discard" };
+    const again = render(<ReviewCard row={discardRow as never} detail={{ ...detail, suggestedVerdict: "discard" } as never} />);
+    expect(again.container.querySelector("[data-action='discard']")!.className).toContain("btn--primary");
+    expect(again.container.querySelector("[data-action='keep']")!.className).not.toContain("btn--primary");
+    // Order and shortcuts stay put: only the emphasis moves.
+    const buttons = [...again.container.querySelectorAll(".review-item__actions [data-action]")].map((b) => b.getAttribute("data-action"));
+    expect(buttons.slice(0, 2)).toEqual(["keep", "discard"]);
+  });
+
   it("shows a done state with 已丢弃 when discard succeeds", async () => {
     decideAction.mockResolvedValueOnce({ ok: true, updatedAt: "2026-09-19T00:01:00.000Z" });
     render(<ReviewCard row={row as never} detail={detail as never} />);

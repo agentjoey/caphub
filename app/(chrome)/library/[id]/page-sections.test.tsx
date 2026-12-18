@@ -108,7 +108,7 @@ describe("library detail page sections", () => {
   it("puts the score badge next to the title with the reason as its tooltip, not inline with the facts", async () => {
     const { container } = await renderDetail();
     const badge = container.querySelector(".detail-hero .badge--score")!;
-    expect(badge.textContent).toBe("★ 4/5");
+    expect(badge.textContent).toBe("4/5");
     expect(badge.getAttribute("title")).toBe("成熟且好装");
     expect(container.querySelector(".source-facts")!.textContent).not.toContain("成熟且好装");
   });
@@ -116,7 +116,6 @@ describe("library detail page sections", () => {
   it("omits the score badge and its reason line entirely when the card is unscored", async () => {
     const { container } = await renderDetail({ score: null, scoreReason: null });
     expect(container.querySelector(".badge--score")).toBeNull();
-    expect(container.textContent).not.toContain("★");
   });
 
   it("drops the whole source-facts block when there are no facts", async () => {
@@ -133,7 +132,7 @@ describe("library detail page sections", () => {
     vi.resetModules();
 
     const withDeep = await renderDetail({ deepAnalysis: DEEP, deepAnalysisOf: "2026-09-19T00:00:00.000Z" });
-    expect(withDeep.container.querySelector(".detail-hero .badge--deep")!.textContent).toBe("🔬 已深挖");
+    expect(withDeep.container.querySelector(".detail-hero .badge--deep")!.textContent).toBe("已深挖");
     expect(withDeep.container.querySelector(".deep-strip__headline")!.textContent).toBe("自托管的浏览器自动化框架");
   });
 
