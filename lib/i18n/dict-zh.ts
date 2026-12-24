@@ -45,9 +45,9 @@ export const dictZh = {
     }
   },
   home: {
-    title: "投递一个能力。",
+    title: "投递一个能力",
     subtitle: "上传截图、文字或链接，跟进分析并决定是否建档。",
-    goReview: "去 Review（{count}）",
+    goReview: "去 Review",
     recentTitle: "最近投递",
     recentSub: "最近 20 条",
     empty: "还没有投递。"
@@ -99,7 +99,6 @@ export const dictZh = {
     rerunning: "重跑中…",
     rerunFailed: "重跑失败，请稍后再试。",
     deletedBadge: "已删除",
-    view: "查看",
     stages: { read: "看图", watch: "看片", search: "搜索", reason: "分析", verdict: "裁决" },
     stagesAria: "分析中：第 {n} 步，共 {total} 步，{stage}",
     identified: "认出来是",
@@ -198,12 +197,12 @@ export const dictZh = {
     videoMoments: "关键片段"
   },
   scoreBadge: {
-    label: "★ {score}/5",
+    label: "{score}/5",
     aria: "价值评分 {score} / 5"
   },
   deepAnalysis: {
     title: "深度分析",
-    badge: "🔬 已深挖",
+    badge: "已深挖",
     badgeAria: "已做过深度分析",
     costNote: "深挖一张卡约 8 次检索与分析调用（上限 10）。",
     start: "开始深度分析",
@@ -341,6 +340,8 @@ export const dictZh = {
     mismatchRateDetail: "全部投递",
     membersTitle: "成员",
     membersEmpty: "还没有试点成员。",
+    noPilotTitle: "还没有试点成员",
+    noPilotBody: "成员在 Telegram 里给机器人发消息、点「注册」后会出现在这里。有成员后，这里显示留存、每周投递量、命中率和档案重合。",
     colName: "昵称",
     colId: "成员 id",
     colStatus: "状态",

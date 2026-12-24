@@ -6,7 +6,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>
 }));
 
-import { CapabilityCard } from "./capability-card";
+import { CapabilityCard, wantsWide } from "./capability-card";
 
 afterEach(cleanup);
 
@@ -24,11 +24,42 @@ describe("CapabilityCard", () => {
     const link = screen.getByRole("link");
     expect(link.getAttribute("href")).toBe("/library/cab_1");
     expect(screen.getByText("Scrapling 自适应爬虫框架")).toBeTruthy();
-    expect(container.querySelector(".cap-card__kicker")?.textContent).toBe("技能 · SKL-0012★ 4/5");
+    expect(container.querySelector(".cap-card__serial")?.textContent).toBe("SKL-0012");
+    expect(container.querySelector(".cap-card__kind")?.textContent).toBe("技能 · 直接整合");
     expect(screen.getByText("一个会自己适应页面结构变化的 Python 爬虫库。")).toBeTruthy();
-    expect(screen.getByText("★ 4/5")).toBeTruthy();
+    expect(screen.getByText("4/5")).toBeTruthy();
     // Three quiet tags, then +1.
     expect(screen.getByText("+1")).toBeTruthy();
+  });
+
+  const publicCard = {
+    hook: "抓网页不怕改版", does: [{ trigger: "给它一个网址", result: "拿回结构化数据" }, { trigger: "页面改版", result: "自动重新定位元素" }],
+    verified: ["开源"], good_for: ["爬虫"], not_for: ["零代码"], setup: "ready", cautions: [], usage: []
+  };
+  const summaryPoints = ["定位", "用法", "限制", "接入"].map((label) => ({ label, text: `${label}说明` }));
+
+  it("leads with the public card's one-line hook when there is one", () => {
+    render(<CapabilityCard row={{ ...row, publicCard } as never} locale="zh" relativeTime="2 天前" />);
+    expect(screen.getByText("抓网页不怕改版")).toBeTruthy();
+    expect(screen.queryByText(row.summary)).toBeNull();
+  });
+
+  it("shows what it does on a wide card only, falling back to the first three summary points", () => {
+    const { container, rerender } = render(<CapabilityCard row={{ ...row, publicCard, summaryPoints } as never} locale="zh" relativeTime="2 天前" wide />);
+    const labels = () => [...container.querySelectorAll(".cap-card__point-label")].map((el) => el.textContent);
+    expect(labels()).toEqual(["给它一个网址", "页面改版"]);
+    rerender(<CapabilityCard row={{ ...row, summaryPoints } as never} locale="zh" relativeTime="2 天前" wide />);
+    expect(labels()).toEqual(["定位", "用法", "限制"]);
+    rerender(<CapabilityCard row={{ ...row, summaryPoints } as never} locale="zh" relativeTime="2 天前" />);
+    expect(labels()).toEqual([]);
+  });
+
+  it("asks for a wide cell only for a live 5/5 card with points", () => {
+    const top = { ...row, score: 5, summaryPoints };
+    expect(wantsWide(top as never)).toBe(true);
+    expect(wantsWide({ ...top, score: 4 } as never)).toBe(false);
+    expect(wantsWide({ ...top, summaryPoints: [] } as never)).toBe(false);
+    expect(wantsWide({ ...top, status: "deprecated" } as never)).toBe(false);
   });
 
   it("says why a search result matched", () => {

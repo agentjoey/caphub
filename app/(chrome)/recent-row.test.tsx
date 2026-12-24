@@ -36,19 +36,35 @@ describe("RecentRow", () => {
   it("does not link to the library when the capability is soft-deleted", () => {
     const item: RecentCapture = { ...base, runState: "done", errorCode: null, capabilityId: "cab_1", deleted: true };
     render(<RecentRow item={item} relativeTime="1 分钟前" />);
-    expect(screen.queryByRole("link", { name: "查看" })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("links to the library when a capability exists and is not deleted", () => {
-    const item: RecentCapture = { ...base, runState: "done", errorCode: null, capabilityId: "cab_1", deleted: false };
+    const item: RecentCapture = { ...base, runState: "done", errorCode: null, capabilityId: "cab_1", deleted: false, title: "Scrapling" };
+    const { container } = render(<RecentRow item={item} relativeTime="1 分钟前" />);
+    // The title is the link (it covers the row through CSS); there is no separate 查看 button.
+    expect(screen.getByRole("link", { name: "Scrapling" }).getAttribute("href")).toBe("/library/cab_1");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(container.querySelector(".list-row[data-linked]")).toBeTruthy();
+  });
+
+  it("drops the default 已建卡 badge on a finished row but keeps the verdict", () => {
+    const item: RecentCapture = { ...base, runState: "done", errorCode: null, capabilityId: "cab_1", verdict: "keep" };
     render(<RecentRow item={item} relativeTime="1 分钟前" />);
-    expect(screen.getByRole("link", { name: "查看" }).getAttribute("href")).toBe("/library/cab_1");
+    expect(screen.queryByText("已建卡")).toBeNull();
+    expect(screen.getByText("保留")).toBeTruthy();
+  });
+
+  it("keeps the run-state badge while the run is still going", () => {
+    const item: RecentCapture = { ...base, runState: "queued", errorCode: null };
+    render(<RecentRow item={item} relativeTime="1 分钟前" />);
+    expect(screen.getByText("排队中")).toBeTruthy();
   });
 
   it("links to the review anchor instead of the library detail page when the card is pending", () => {
     const item: RecentCapture = { ...base, runState: "done", errorCode: null, capabilityId: "cab_1", verdict: "pending", deleted: false };
     render(<RecentRow item={item} relativeTime="1 分钟前" />);
-    expect(screen.getByRole("link", { name: "查看" }).getAttribute("href")).toBe("/review#cab_1");
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/review#cab_1");
   });
 
   it("shows a 已删除 badge instead of the verdict badge when soft-deleted", () => {

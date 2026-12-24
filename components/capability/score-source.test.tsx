@@ -7,11 +7,22 @@ import { SourceFacts } from "./source-facts";
 afterEach(cleanup);
 
 describe("ScoreBadge", () => {
-  it("renders ★ n/5 with the reason as its tooltip", () => {
+  it("renders n/5 with the reason as its tooltip", () => {
     const { container } = render(<ScoreBadge score={4} reason="成熟开源且可直接安装" />);
     const badge = container.querySelector(".badge--score")!;
-    expect(badge.textContent).toBe("★ 4/5");
+    expect(badge.textContent).toBe("4/5");
     expect(badge.getAttribute("title")).toBe("成熟开源且可直接安装");
+  });
+
+  it("marks only a 5 in amber; a 4 stays plain and 1–3 stay quiet", () => {
+    const top = render(<ScoreBadge score={5} />).container.querySelector(".badge--score")!;
+    expect(top.className).toContain("badge--score-top");
+    cleanup();
+    const four = render(<ScoreBadge score={4} />).container.querySelector(".badge--score")!;
+    expect(four.className).not.toContain("badge--score-top");
+    expect(four.className).not.toContain("badge--score-quiet");
+    cleanup();
+    expect(render(<ScoreBadge score={3} />).container.querySelector(".badge--score")!.className).toContain("badge--score-quiet");
   });
 
   it("renders nothing when the card has no score — never a 0", () => {

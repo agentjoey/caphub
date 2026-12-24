@@ -42,7 +42,7 @@ export const dictEn: Dict = {
   home: {
     title: "Capture a capability.",
     subtitle: "Upload a screenshot, text, or a link, then follow up on the analysis and decide whether to file it.",
-    goReview: "Go to Review ({count})",
+    goReview: "Go to Review",
     recentTitle: "Recent captures",
     recentSub: "Last 20",
     empty: "No captures yet."
@@ -94,7 +94,6 @@ export const dictEn: Dict = {
     rerunning: "Rerunning…",
     rerunFailed: "Rerun failed, please try again later.",
     deletedBadge: "Deleted",
-    view: "View",
     stages: { read: "Read", watch: "Watch", search: "Search", reason: "Analyze", verdict: "Verdict" },
     stagesAria: "Analyzing: step {n} of {total}, {stage}",
     identified: "Identified as",
@@ -193,12 +192,12 @@ export const dictEn: Dict = {
     videoMoments: "Key moments"
   },
   scoreBadge: {
-    label: "★ {score}/5",
+    label: "{score}/5",
     aria: "Value score {score} of 5"
   },
   deepAnalysis: {
     title: "Deep analysis",
-    badge: "🔬 Deep-analyzed",
+    badge: "Deep-analyzed",
     badgeAria: "Has a deep analysis",
     costNote: "A deep dive costs about 8 search/analysis calls (10 max).",
     start: "Run deep analysis",
@@ -336,6 +335,8 @@ export const dictEn: Dict = {
     mismatchRateDetail: "All captures",
     membersTitle: "Members",
     membersEmpty: "No pilot members yet.",
+    noPilotTitle: "No pilot members yet",
+    noPilotBody: "Members appear here once they message the bot in Telegram and tap Register. Retention, weekly submissions, hit rate and shared records show up after that.",
     colName: "Name",
     colId: "Member id",
     colStatus: "Status",

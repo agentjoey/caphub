@@ -56,6 +56,7 @@ export default async function MiniReviewPage({
                     captureId={row.captureId}
                     updatedAt={row.updatedAt}
                     verdict={row.verdict}
+                    suggestedVerdict={row.suggestedVerdict}
                     type={row.type}
                     usage={row.usage}
                     tags={row.tags}

@@ -70,3 +70,7 @@
 
 /* Touch targets live in app/globals.css's `@media (pointer: coarse)` block: the Mini App runs
  * on a touch screen, so it gets them there, together with the web app opened on a phone. */
+
+/* Once sign-in has failed, "正在通过 Telegram 登录…" contradicts the error above it, so only the
+   error stays (unslop review #17, AJ-1855). */
+body:has(.mini-session-error) .mini-connecting { display: none; }

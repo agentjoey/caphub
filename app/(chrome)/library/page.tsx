@@ -1,12 +1,14 @@
 import Link from "next/link";
 import type { CapabilityType } from "../../../lib/analysis/card";
 import { loadScenarios } from "../../../lib/analysis/scenarios";
-import { CapabilityCard } from "../../../components/library/capability-card";
+import { CapabilityCard, wantsWide } from "../../../components/library/capability-card";
+import { CardSlot } from "../../../components/library/card-slot";
 import { relativeTime } from "../../../lib/library/format";
 import { typeLabel } from "../../../lib/library/labels";
 import { embedSearchQuery } from "../../../lib/library/query-embedding";
 import { libraryStats, listLibrary, scenarioStats, PAGE_SIZE } from "../../../lib/library/queries";
 import { matchScenarios } from "../../../lib/library/scenario-match";
+import { packWide } from "../../../lib/library/pack";
 import { parseSerialQuery } from "../../../lib/library/serial";
 import { libraryHref, parseLibraryParams } from "../../../lib/library/search-params";
 import { getRuntime } from "../../../lib/runtime";
@@ -46,6 +48,7 @@ export default async function Page({
   ]);
   const { items, total } = await listLibrary(pool, filter, { queryEmbedding, matchedScenarioSlugs });
   const hasFilters = Boolean(filter.q || filter.types?.length || filter.tags?.length || filter.scenarios?.length || filter.usage || filter.discarded || filter.includeRetired || filter.deepAnalyzed);
+  const wide = packWide(items.map(wantsWide));
   const hasPrev = filter.page > 1;
   const hasNext = filter.page * PAGE_SIZE < total;
 
@@ -76,7 +79,7 @@ export default async function Page({
         <div className="library-queues">
           {stats.pending > 0 && (
             <Link className="queue-link queue-link--review" href="/review">
-              {dict.library.pendingStat}<span className="queue-link__count">{stats.pending}</span>
+              {dict.library.pendingStat}
             </Link>
           )}
         </div>
@@ -139,10 +142,10 @@ export default async function Page({
         <>
           {hasFilters && <p className="result-count">{format(dict.library.resultCount, { count: total })}</p>}
           <ul className="cap-grid">
-            {items.map((row) => (
-              <li key={row.id}>
-                <CapabilityCard row={row} locale={locale} relativeTime={relativeTime(row.createdAt, locale)} />
-              </li>
+            {items.map((row, index) => (
+              <CardSlot key={row.id} index={index} wide={wide[index]}>
+                <CapabilityCard row={row} locale={locale} relativeTime={relativeTime(row.createdAt, locale)} wide={wide[index]} />
+              </CardSlot>
             ))}
           </ul>
           {(hasPrev || hasNext) && (

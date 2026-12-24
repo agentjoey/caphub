@@ -88,7 +88,7 @@ describe("mini library list page", () => {
     const row = screen.getByRole("link", { name: /网页抓取技能/ });
     expect(row.getAttribute("href")).toBe("/mini/library/cab_1");
     expect(row.textContent).toContain("SKL-0012");
-    expect(row.textContent).toContain("★ 4/5");
+    expect(row.textContent).toContain("4/5");
     // 4 tags on the card: only the first 3 plus a "+1" remainder should render.
     expect(row.textContent).toContain("python");
     expect(row.textContent).toContain("scraping");

@@ -1,7 +1,7 @@
 import { format, getDict, type Locale } from "../../lib/i18n";
 
 /**
- * AI value score as a `★ 4/5` badge. Renders nothing when the card has no score (cards
+ * AI value score as a `4/5` badge. Renders nothing when the card has no score (cards
  * filed before M3.5's backfill) — an unscored card must never read as a 0.
  *
  * `score_reason` is pinned at scoring time while `source_facts` refresh on every re-analysis,
@@ -19,8 +19,9 @@ export function ScoreBadge({
   if (typeof score !== "number" || score < 1) return null;
   const dict = getDict(locale).scoreBadge;
   return (
-    // Solid amber only for a 4–5: amber is the "look here" colour, so a middling score stays an outline.
-    <span className={`badge badge--score${score < 4 ? " badge--score-quiet" : ""}`} title={reason ?? undefined} aria-label={format(dict.aria, { score })}>
+    // Amber only for a 5: amber is the "look here" colour, and painting every 4 and 5 amber left
+    // a library screen with a dozen of them, so none stood out (unslop review #1, AJ-1855).
+    <span className={`badge badge--score${score >= 5 ? " badge--score-top" : score < 4 ? " badge--score-quiet" : ""}`} title={reason ?? undefined} aria-label={format(dict.aria, { score })}>
       {format(dict.label, { score })}
     </span>
   );

@@ -139,6 +139,7 @@ export default async function MiniDetailPage({ params }: { params: Promise<{ id:
         captureId={detail.captureId}
         updatedAt={detail.updatedAt}
         verdict={detail.verdict}
+        suggestedVerdict={detail.suggestedVerdict}
         type={detail.type}
         usage={detail.usage}
         tags={detail.tags}
