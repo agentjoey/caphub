@@ -4,6 +4,7 @@ import { loadScenarios } from "../../lib/analysis/scenarios";
 import { MINI_COOKIE, verifyMiniSession } from "../../lib/telegram/mini-session";
 import { ScoreBadge } from "../../components/capability/score-badge";
 import { TagList } from "../../components/capability/tag-list";
+import { SigningIn } from "../../components/mini/signing-in";
 import { embedSearchQuery } from "../../lib/library/query-embedding";
 import { allTags, libraryStats, listLibrary, scenarioStats } from "../../lib/library/queries";
 import { matchScenarios } from "../../lib/library/scenario-match";
@@ -61,7 +62,7 @@ export default async function MiniLibraryPage({
     return (
       <div className="mini-library">
         <h1 className="page-title">{dict.library.title}</h1>
-        <p className="page-subtitle mini-connecting">{dict.mini.connecting}</p>
+        <SigningIn locale={locale} />
       </div>
     );
   }

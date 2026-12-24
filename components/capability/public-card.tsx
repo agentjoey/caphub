@@ -1,5 +1,6 @@
 import type { StoredPublicCard } from "../../lib/analysis/card";
 import { getDict, type Locale } from "../../lib/i18n";
+import { joinClauses } from "../../lib/text/join-clauses";
 
 function Bullets({ title, items }: { title: string; items: string[] }) {
   return (
@@ -27,8 +28,8 @@ export function PublicCard({ card, locale = "zh" }: { card: StoredPublicCard | n
       </div>
       <Bullets title={t.verified} items={card.verified} />
       <div className="public-card__fit">
-        <div><h3 className="public-card__label">{t.goodFor}</h3><p>{card.good_for.join(t.listSeparator)}</p></div>
-        <div><h3 className="public-card__label">{t.notFor}</h3><p>{card.not_for.join(t.listSeparator)}</p></div>
+        <div><h3 className="public-card__label">{t.goodFor}</h3><p>{joinClauses(card.good_for, t.listSeparator)}</p></div>
+        <div><h3 className="public-card__label">{t.notFor}</h3><p>{joinClauses(card.not_for, t.listSeparator)}</p></div>
       </div>
       <div className="public-card__block">
         <h3 className="public-card__label">{t.setup}</h3>

@@ -5,12 +5,15 @@ import type { ReactNode } from "react";
 import type { TelegramWebApp } from "./telegram-webapp";
 
 const refresh = vi.fn();
+// One object, as in the App Router: a new one per render would re-run the setup effect.
+const router = { refresh };
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh }),
+  useRouter: () => router,
 }));
 
 // Imported after the mock above so TelegramProvider picks up the mocked useRouter.
 const { TelegramProvider, useTelegram, BRIDGE_GRACE_MS } = await import("./telegram-webapp");
+const { SigningIn } = await import("./signing-in");
 
 function sessionPosts(): number {
   return vi.mocked(fetch).mock.calls.filter(([url, init]) => url === "/api/mini/session" && (init as RequestInit)?.method === "POST").length;
@@ -287,6 +290,42 @@ describe("TelegramProvider", () => {
     expect(screen.getByRole("alert")).not.toBeNull();
     expect(refresh).not.toHaveBeenCalled();
     expect(reportedReasons()).toEqual(["cookie_rejected"]);
+  });
+
+  // The search form is a full page load: it replays the initData from when the app was opened,
+  // which the server refuses once it is five minutes old, while the cookie is good for 12 hours.
+  it("stays quiet when old initData is refused but the session still holds", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) =>
+        Promise.resolve(url === "/api/mini/session" && init?.method === "POST" ? { ok: false, status: 401 } : { ok: true })
+      )
+    );
+    render(<p>hi</p>, { wrapper: withFakeTelegram(fakeWebApp()) });
+    await act(async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(reportedReasons()).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("says the sign-in expired when the shell comes back after signing in, not while signing in", async () => {
+    window.Telegram = { WebApp: fakeWebApp() };
+    const tree = (page: ReactNode) => <TelegramProvider>{page}</TelegramProvider>;
+    const { rerender } = render(tree(<SigningIn />));
+    await act(async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    });
+    // Signed in, but the refresh has not replaced the shell yet: still the plain wait.
+    expect(refresh).toHaveBeenCalled();
+    expect(screen.getByText(/正在通过 Telegram 登录/)).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    rerender(tree(<p>library</p>));
+    rerender(tree(<SigningIn />));
+    expect(screen.getByRole("alert").textContent).toContain("已过期");
+    expect(screen.queryByText(/正在通过 Telegram 登录/)).toBeNull();
   });
 
   it("never sends initData to the report endpoint", async () => {

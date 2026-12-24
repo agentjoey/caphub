@@ -18,6 +18,11 @@ describe("formatPublicCardHtml", () => {
     expect(formatPublicCardHtml(PUBLIC_CARD)).toContain("上手成本</b> 要配置");
   });
 
+  it("joins 适合 / 不适合 without a full stop before the separator, still escaped", () => {
+    const text = formatPublicCardHtml({ ...PUBLIC_CARD, good_for: ["写网页、做界面的人。", "用 A&B 的人。"], not_for: ["不想配置的人。"] });
+    expect(text).toContain("<b>适合</b> 写网页、做界面的人；用 A&amp;B 的人\n<b>不适合</b> 不想配置的人\n");
+  });
+
   it("tags each usage with 原文 or 推断, code for install and prompt only", () => {
     const text = formatPublicCardHtml(PUBLIC_CARD);
     expect(text).toContain("[原文] <code>npx skills add weekly</code>");

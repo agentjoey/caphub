@@ -187,7 +187,7 @@ export const dictZh = {
     enrichedBadgeAria: "第二轮补充调研于 {date} 完成",
     sourcePrompts: "Prompt 原文",
     promptIndex: "第 {n} 条",
-    publicCard: { does: "能帮你干什么", verified: "验证结论", goodFor: "适合", notFor: "不适合", setup: "上手成本", setupReady: "装上即用", setupConfig: "要配置", cautions: "注意", usage: "用法", basisSource: "原文", basisInferred: "推断", listSeparator: "、" },
+    publicCard: { does: "能帮你干什么", verified: "验证结论", goodFor: "适合", notFor: "不适合", setup: "上手成本", setupReady: "装上即用", setupConfig: "要配置", cautions: "注意", usage: "用法", basisSource: "原文", basisInferred: "推断", listSeparator: "；" },
     video: "视频",
     videoMeta: "{channel} · {duration}",
     videoUnknownDuration: "未知",
@@ -322,7 +322,8 @@ export const dictZh = {
   },
   mini: {
     connecting: "正在通过 Telegram 登录…",
-    sessionFailed: "Telegram 登录失败，请关闭后重新打开小程序。"
+    sessionFailed: "Telegram 登录失败，请关闭后重新打开小程序。",
+    sessionExpired: "登录已过期，请关闭后重新打开小程序。"
   },
   pilot: {
     title: "试点看板",
