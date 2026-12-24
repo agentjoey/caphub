@@ -182,7 +182,7 @@ export const dictEn: Dict = {
     enrichedBadgeAria: "Second-pass enrichment completed {date}",
     sourcePrompts: "Source prompts",
     promptIndex: "#{n}",
-    publicCard: { does: "What it does for you", verified: "Verified", goodFor: "Good for", notFor: "Not for", setup: "Setup", setupReady: "Ready to use", setupConfig: "Needs setup", cautions: "Heads-up", usage: "How to use", basisSource: "From source", basisInferred: "Inferred", listSeparator: ", " },
+    publicCard: { does: "What it does for you", verified: "Verified", goodFor: "Good for", notFor: "Not for", setup: "Setup", setupReady: "Ready to use", setupConfig: "Needs setup", cautions: "Heads-up", usage: "How to use", basisSource: "From source", basisInferred: "Inferred", listSeparator: "; " },
     video: "Video",
     videoMeta: "{channel} · {duration}",
     videoUnknownDuration: "unknown",
@@ -317,7 +317,8 @@ export const dictEn: Dict = {
   },
   mini: {
     connecting: "Signing in through Telegram…",
-    sessionFailed: "Telegram sign-in failed — close and reopen the Mini App to retry."
+    sessionFailed: "Telegram sign-in failed — close and reopen the Mini App to retry.",
+    sessionExpired: "Your sign-in has expired. Close and reopen the Mini App to continue."
   },
   pilot: {
     title: "Pilot dashboard",

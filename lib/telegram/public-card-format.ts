@@ -1,4 +1,5 @@
 import type { StoredPublicCard } from "../analysis/card";
+import { joinClauses } from "../text/join-clauses";
 import { escapeHtml } from "./api";
 import { telegramTextLength } from "./text-length";
 
@@ -22,7 +23,7 @@ function build(card: StoredPublicCard, keep: Keep): string {
   const paragraphs = [`<b>${escapeHtml(card.hook)}</b>`];
   paragraphs.push(["<b>能帮你干什么</b>", ...(keep.extraDoes ? card.does : card.does.slice(0, 2)).map((d) => `· ${escapeHtml(d.trigger)} → ${escapeHtml(d.result)}`)].join("\n"));
   if (keep.verified) paragraphs.push(["<b>验证结论</b>", ...card.verified.map((v) => `· ${escapeHtml(v)}`)].join("\n"));
-  paragraphs.push(`<b>适合</b> ${card.good_for.map(escapeHtml).join("、")}\n<b>不适合</b> ${card.not_for.map(escapeHtml).join("、")}`);
+  paragraphs.push(`<b>适合</b> ${escapeHtml(joinClauses(card.good_for, "；"))}\n<b>不适合</b> ${escapeHtml(joinClauses(card.not_for, "；"))}`);
   paragraphs.push(`<b>上手成本</b> ${SETUP_LABEL[card.setup]}`);
   if (keep.cautions && card.cautions.length > 0) paragraphs.push(["<b>注意</b>", ...card.cautions.map((c) => `· ${escapeHtml(c)}`)].join("\n"));
   if (keep.usage && card.usage.length > 0) {

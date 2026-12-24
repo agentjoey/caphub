@@ -34,6 +34,8 @@
   grid-template-columns: minmax(0, 1fr);
   padding: var(--space-4) var(--space-2);
 }
+/* On a phone globals.css sends a row's last child to column 2, past the thumbnail this row lacks. */
+.list-row--mini > :last-child { grid-column: auto; }
 
 /* Footer link to the next `listLibrary` page when the current (filtered) result has more rows
  * than this one page rendered — see the `remaining` check in app/mini/page.tsx. */
@@ -74,3 +76,5 @@
 /* Once sign-in has failed, "正在通过 Telegram 登录…" contradicts the error above it, so only the
    error stays (unslop review #17, AJ-1855). */
 body:has(.mini-session-error) .mini-connecting { display: none; }
+/* The expired notice (signing-in.tsx) stands where the wait text was, under the page title. */
+.mini-session-expired { margin-top: var(--space-4); }

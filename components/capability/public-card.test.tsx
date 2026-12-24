@@ -49,13 +49,13 @@ describe("PublicCard", () => {
   });
 
   it("joins good_for / not_for with the locale separator", () => {
-    const multi = { ...card, good_for: ["a", "b"], not_for: ["c", "d"] };
+    const multi = { ...card, good_for: ["a。", "b。"], not_for: ["c", "d"] };
     const { unmount } = render(<PublicCard card={multi} />);
-    expect(screen.getByText("a、b")).toBeTruthy();
+    expect(screen.getByText("a；b")).toBeTruthy();
     unmount();
     render(<PublicCard card={multi} locale="en" />);
-    expect(screen.getByText("a, b")).toBeTruthy();
-    expect(screen.getByText("c, d")).toBeTruthy();
+    expect(screen.getByText("a; b")).toBeTruthy();
+    expect(screen.getByText("c; d")).toBeTruthy();
   });
 
   it("shows 要配置 for config setups", () => {

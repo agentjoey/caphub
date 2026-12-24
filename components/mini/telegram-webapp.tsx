@@ -136,14 +136,22 @@ function getColorSchemeServerSnapshot(): "light" | "dark" {
   return "light";
 }
 
+/** Whether this browser holds a mini cookie the server still accepts. */
+async function sessionHolds(): Promise<boolean> {
+  return (await fetch("/api/mini/session", { method: "GET", cache: "no-store" })).ok;
+}
+
 interface TelegramContextValue {
   ready: boolean;
+  /** A session was confirmed since this document loaded. It can still run out later. */
+  signedIn: boolean;
   colorScheme: "light" | "dark";
   haptic: (kind: "impact" | "success" | "warning") => void;
 }
 
 const defaultContext: TelegramContextValue = {
   ready: false,
+  signedIn: false,
   colorScheme: "light",
   haptic: () => {},
 };
@@ -164,6 +172,7 @@ export function TelegramProvider({ children, locale = "zh" }: { children: ReactN
   // failure must be visible: with the Criticals fixed, /mini renders no data until the cookie
   // lands, and a silent `catch` would leave a blank page with nothing to act on.
   const [sessionFailed, setSessionFailed] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const colorScheme = useSyncExternalStore(
     subscribeToThemeChange,
     getColorSchemeSnapshot,
@@ -238,18 +247,25 @@ export function TelegramProvider({ children, locale = "zh" }: { children: ReactN
     })
       .then(async (res) => {
         if (!res.ok) {
+          // A full page load inside the app (the search form) replays the initData from when the
+          // app was opened, which the server refuses after five minutes. The cookie it earned
+          // back then is what counts, and the page was already rendered with it.
+          if (await sessionHolds()) {
+            setSignedIn(true);
+            return;
+          }
           // The server already logged which check failed; the client only adds that it saw it.
           fail("request_failed");
           return;
         }
         // A WebView or the web.telegram.org iframe may refuse the SameSite=None cookie; refreshing
         // then would only re-render the signing-in shell, forever. Confirm it stuck first.
-        const check = await fetch("/api/mini/session", { method: "GET", cache: "no-store" });
-        if (!check.ok) {
+        if (!(await sessionHolds())) {
           fail("cookie_rejected");
           return;
         }
         setSessionFailed(false);
+        setSignedIn(true);
         router.refresh();
       })
       .catch(() => {
@@ -267,7 +283,7 @@ export function TelegramProvider({ children, locale = "zh" }: { children: ReactN
   }, []);
 
   return (
-    <TelegramContext.Provider value={{ ready, colorScheme, haptic }}>
+    <TelegramContext.Provider value={{ ready, signedIn, colorScheme, haptic }}>
       {(sessionFailed || initDataMissing) && <p className="inline-error mini-session-error" role="alert">{dict.mini.sessionFailed}</p>}
       {children}
     </TelegramContext.Provider>
