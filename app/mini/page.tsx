@@ -12,6 +12,7 @@ import { displaySerial, parseSerialQuery } from "../../lib/library/serial";
 import { libraryHref, parseLibraryParams } from "../../lib/library/search-params";
 import { getRuntime } from "../../lib/runtime";
 import { getLocale } from "../../lib/i18n/locale";
+import { LangSwitch } from "../../components/shell/lang-switch";
 import { format, getDict } from "../../lib/i18n";
 import { MiniFilters } from "./mini-filters";
 
@@ -95,7 +96,10 @@ export default async function MiniLibraryPage({
 
   return (
     <div className="mini-library">
-      <h1 className="page-title">{dict.library.title}</h1>
+      <div className="mini-head">
+        <h1 className="page-title">{dict.library.title}</h1>
+        <LangSwitch locale={locale} ariaLabel={dict.shell.langSwitchAria} />
+      </div>
       <p className="page-subtitle">{format(dict.library.subtitle, { count: stats.total })}</p>
       <form className="search-form" action="/mini" method="get">
         <input type="search" name="q" defaultValue={filter.q ?? ""} placeholder={dict.library.searchPlaceholder} aria-label={dict.library.searchAria} />

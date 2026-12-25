@@ -18,6 +18,11 @@
  * is only ever viewed inside Telegram's mobile webview.
  */
 
+/* Page title with the language switch opposite. The desktop switch is 26px tall; this one is
+ * tapped, so its buttons grow. */
+.mini-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.mini-head .lang-switch button { min-width: 48px; min-height: 40px; }
+
 /* Each filter facet (type/scenario/tag) is its own horizontally scrolling strip instead of the
  * desktop's wrapping `.filter-row` — wrapped chips would push the list rows below the fold. */
 .mini-filter-row {

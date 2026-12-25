@@ -12,7 +12,12 @@ export function LangSwitch({ locale, ariaLabel }: { locale: Locale; ariaLabel: s
   function switchTo(next: Locale) {
     if (next === locale || pending) return;
     startTransition(async () => {
-      await setLocaleAction(next);
+      try {
+        await setLocaleAction(next);
+      } catch {
+        // Refused, e.g. the Mini App session ran out (401). Uncaught, it would replace the page
+        // with an error; the refresh below shows the real state instead.
+      }
       router.refresh();
     });
   }

@@ -36,6 +36,9 @@ vi.mock("../../lib/runtime", () => ({
   })
 }));
 vi.mock("../../lib/i18n/locale", () => ({ getLocale: async () => "zh" }));
+// Used by the language switch in the page head.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("../../lib/i18n/set-locale-action", () => ({ setLocaleAction: vi.fn() }));
 
 // The mini-session cookie is NOT mocked away: these tests exercise the real `verifyMiniSession`
 // the guard uses, so a change that made the page accept an unsigned or foreign cookie would fail
@@ -95,6 +98,15 @@ describe("mini library list page", () => {
     expect(row.textContent).toContain("http");
     expect(row.textContent).not.toContain("cli");
     expect(row.textContent).toContain("+1");
+  });
+
+  it("offers the language switch, showing the current language", async () => {
+    listLibrary.mockResolvedValueOnce({ items: [baseRow], total: 1 });
+    const { default: Page } = await import("./page");
+    render(await Page({ searchParams: Promise.resolve({}) }));
+
+    expect(screen.getByRole("button", { name: "中文" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "EN" }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("keeps the current filters in the row links so Back returns to the same view", async () => {
