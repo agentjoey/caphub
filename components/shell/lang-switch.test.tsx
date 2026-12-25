@@ -32,6 +32,14 @@ describe("LangSwitch", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
+  it("still refreshes, without breaking the page, when the server refuses the change", async () => {
+    setLocaleAction.mockRejectedValueOnce(new Error("401"));
+    render(<LangSwitch locale="zh" ariaLabel="切换界面语言" />);
+    fireEvent.click(screen.getByRole("button", { name: "EN" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "中文" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("does nothing when clicking the already-active locale", () => {
     render(<LangSwitch locale="zh" ariaLabel="切换界面语言" />);
     fireEvent.click(screen.getByRole("button", { name: "中文" }));

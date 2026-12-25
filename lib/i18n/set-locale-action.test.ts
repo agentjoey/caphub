@@ -18,26 +18,26 @@ beforeEach(() => {
 describe("setLocaleAction", () => {
   it("persists 'en' verbatim", async () => {
     await setLocaleAction("en");
-    expect(set).toHaveBeenCalledWith("lang", "en", expect.objectContaining({ path: "/", sameSite: "lax" }));
+    expect(set).toHaveBeenCalledWith("lang", "en", expect.objectContaining({ path: "/", sameSite: "none", secure: true }));
   });
 
   it("persists 'zh' verbatim", async () => {
     await setLocaleAction("zh");
-    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "lax" }));
+    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "none", secure: true }));
   });
 
   it("normalizes any other value to 'zh' — Server Actions are public POST endpoints, so the TS parameter type is not a runtime guarantee", async () => {
     // A forged/invalid request body could bypass the `Locale` type at the network boundary.
     await setLocaleAction("fr" as never);
-    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "lax" }));
+    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "none", secure: true }));
 
     set.mockClear();
     await setLocaleAction("<script>alert(1)</script>" as never);
-    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "lax" }));
+    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "none", secure: true }));
 
     set.mockClear();
     await setLocaleAction(undefined as never);
-    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "lax" }));
+    expect(set).toHaveBeenCalledWith("lang", "zh", expect.objectContaining({ path: "/", sameSite: "none", secure: true }));
   });
 
   it("sets a one-year maxAge", async () => {
